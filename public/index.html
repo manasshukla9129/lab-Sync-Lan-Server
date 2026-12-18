@@ -399,21 +399,24 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: REMOTE CONTROL ==================== -->
+  <!-- ==================== MODAL: REMOTE VIEW & CONTROL ==================== -->
   <div id="modal-remote" class="modal hidden">
     <div class="modal-backdrop" data-close="modal-remote"></div>
     <div class="modal-box modal-xl">
       <div class="modal-header">
         <div>
-          <h3 id="remote-title">Remote Control</h3>
-          <span class="muted small" id="remote-subtitle">Click or type inside the screen to control</span>
+          <h3 id="remote-title">Remote Screen</h3>
+          <span class="muted small" id="remote-subtitle">View Only mode — your mouse and keyboard will not affect this PC</span>
         </div>
-        <div class="btn-group">
-          <button class="btn btn-outline btn-sm" data-key="Escape">Esc</button>
-          <button class="btn btn-outline btn-sm" data-key="Tab">Tab</button>
-          <button class="btn btn-outline btn-sm" data-key="Enter">Enter</button>
-          <button class="btn btn-outline btn-sm" data-hotkey="ctrl+c">Ctrl+C</button>
-          <button class="btn btn-outline btn-sm" data-hotkey="ctrl+v">Ctrl+V</button>
+        <div class="btn-group" style="flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" id="btn-remote-mode-toggle">View Only (Enable Control)</button>
+          <span id="remote-control-keys" class="btn-group hidden">
+            <button class="btn btn-outline btn-sm" data-key="Escape">Esc</button>
+            <button class="btn btn-outline btn-sm" data-key="Tab">Tab</button>
+            <button class="btn btn-outline btn-sm" data-key="Enter">Enter</button>
+            <button class="btn btn-outline btn-sm" data-hotkey="ctrl+c">Ctrl+C</button>
+            <button class="btn btn-outline btn-sm" data-hotkey="ctrl+v">Ctrl+V</button>
+          </span>
           <button class="btn btn-danger btn-sm" id="btn-remote-lock-toggle">Lock PC</button>
           <button class="icon-btn" data-close="modal-remote">&times;</button>
         </div>
@@ -421,44 +424,47 @@
       <div class="remote-stage">
         <canvas id="remote-canvas" tabindex="0"></canvas>
       </div>
-      <div class="remote-footer">
+      <div class="remote-footer hidden" id="remote-footer">
         <input type="text" id="remote-type-input" class="input" placeholder="Type text here and press Enter to send to remote PC..." />
         <button class="btn btn-primary btn-sm" id="btn-remote-send-text">Send Text</button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== MODAL: APP ALLOWLIST POLICY ==================== -->
+  <!-- ==================== MODAL: APP BLOCK / UNBLOCK POLICY ==================== -->
   <div id="modal-policy" class="modal hidden">
     <div class="modal-backdrop" data-close="modal-policy"></div>
     <div class="modal-box">
       <div class="modal-header">
-        <h3 id="policy-modal-title">App Allowlist Policy</h3>
+        <h3 id="policy-modal-title">App Block / Unblock Policy</h3>
         <button class="icon-btn" data-close="modal-policy">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="muted small">When enabled, <strong>only</strong> the listed applications (plus essential OS processes) can remain open. Any other user app is automatically closed.</p>
-
-        <label class="checkbox-label" style="margin: 12px 0;">
-          <input type="checkbox" id="policy-enabled-toggle" />
-          <span><strong>Enable App Allowlist Restriction</strong></span>
-        </label>
-
-        <div class="preset-row">
-          <span class="muted small">Presets:</span>
-          <button class="btn btn-outline btn-xs" data-preset="code,notepad,calc,cmd,terminal,python,TextEdit,Calculator,Visual Studio Code">Coding Lab</button>
-          <button class="btn btn-outline btn-xs" data-preset="tally,winword,excel,powerpnt,notepad,calc,libreoffice">Office / Tally</button>
-          <button class="btn btn-outline btn-xs" data-preset="chrome,msedge,firefox,Safari">Browser Only</button>
+        <div id="policy-status-banner" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.7);border:1px solid rgba(148,163,184,0.2);margin-bottom:12px;">
+          <span id="policy-status-text" class="small">Status: <strong>All Apps Allowed (Unblocked)</strong></span>
+          <button type="button" class="btn btn-success btn-sm" id="btn-unblock-all-apps">Allow All Apps (Unblock All)</button>
         </div>
 
+        <p class="muted small" style="margin-bottom:10px;">Tick the apps you want to <strong>keep open</strong>, then click <strong>Block Others (Allow Only Selected)</strong>. Click <strong>Allow All Apps</strong> anytime to unblock everything.</p>
+
+        <div class="preset-row" style="margin-bottom:10px;">
+          <span class="muted small">Quick Presets:</span>
+          <button type="button" class="btn btn-outline btn-xs" data-preset="code.exe,notepad.exe,calc.exe,cmd.exe,python.exe">Coding Lab</button>
+          <button type="button" class="btn btn-outline btn-xs" data-preset="tally.exe,winword.exe,excel.exe,powerpnt.exe,notepad.exe,calc.exe">Office / Tally</button>
+          <button type="button" class="btn btn-outline btn-xs" data-preset="chrome.exe,msedge.exe,firefox.exe">Browser Only</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-policy-clear-selection">Clear Ticks</button>
+        </div>
+
+        <div id="policy-apps-checklist" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:8px;max-height:210px;overflow-y:auto;padding:10px;border-radius:10px;background:rgba(15,23,42,0.45);border:1px solid rgba(148,163,184,0.18);margin-bottom:12px;"></div>
+
         <label class="field-label">
-          <span>Allowed App Names (comma-separated)</span>
-          <textarea id="policy-apps-input" class="input textarea" rows="4" placeholder="notepad.exe, calc.exe, code.exe, tally.exe"></textarea>
+          <span>Extra / Custom App Names (optional, comma-separated)</span>
+          <textarea id="policy-apps-input" class="input textarea" rows="2" placeholder="e.g. photoshop.exe, coreldrw.exe, vlc.exe"></textarea>
         </label>
       </div>
       <div class="modal-footer">
         <button class="btn btn-outline" data-close="modal-policy">Cancel</button>
-        <button class="btn btn-primary" id="btn-save-policy">Apply Policy</button>
+        <button class="btn btn-primary" id="btn-save-policy">Block Others (Allow Only Selected)</button>
       </div>
     </div>
   </div>

@@ -39,6 +39,7 @@
     broadcasters: [],
     agents: [],
     activeRemoteAgentId: null,
+    remoteControlEnabled: false,
     policyTargetAgentId: null,
     localStream: null,
     broadcasterPeers: new Map(),
@@ -1021,7 +1022,7 @@
 
       const thumbWrap = document.createElement('div');
       thumbWrap.className = 'agent-thumb-wrap';
-      thumbWrap.onclick = () => openRemoteControl(agent.agentId);
+      thumbWrap.onclick = () => openRemoteControl(agent.agentId, false);
 
       if (agent.lastThumbnail) {
         const img = document.createElement('img');
@@ -1058,7 +1059,7 @@
       titleRow.append(h4, osTag);
       body.appendChild(titleRow);
 
-      if (agent.recentViolations?.length) {
+      if (agent.recentViolations?.length && agent.appPolicy?.enabled) {
         const v = agent.recentViolations[0];
         const vNote = document.createElement('div');
         vNote.className = 'violation-note';
@@ -1069,10 +1070,15 @@
       const actions = document.createElement('div');
       actions.className = 'agent-actions';
 
+      const viewBtn = document.createElement('button');
+      viewBtn.className = 'btn btn-outline btn-sm';
+      viewBtn.textContent = 'View Only';
+      viewBtn.onclick = () => openRemoteControl(agent.agentId, false);
+
       const ctrlBtn = document.createElement('button');
       ctrlBtn.className = 'btn btn-primary btn-sm';
-      ctrlBtn.textContent = 'Remote Control';
-      ctrlBtn.onclick = () => openRemoteControl(agent.agentId);
+      ctrlBtn.textContent = 'Control';
+      ctrlBtn.onclick = () => openRemoteControl(agent.agentId, true);
 
       const lockBtn = document.createElement('button');
       lockBtn.className = agent.locked ? 'btn btn-success btn-sm' : 'btn btn-danger btn-sm';
@@ -1084,7 +1090,18 @@
       policyBtn.textContent = 'App Policy';
       policyBtn.onclick = () => openPolicyModal(agent.agentId);
 
-      actions.append(ctrlBtn, lockBtn, policyBtn);
+      actions.append(viewBtn, ctrlBtn, lockBtn, policyBtn);
+
+      if (agent.appPolicy?.enabled) {
+        const unblockBtn = document.createElement('button');
+        unblockBtn.className = 'btn btn-success btn-sm';
+        unblockBtn.textContent = 'Unblock Apps';
+        unblockBtn.onclick = () => {
+          socket.emit('lab:app_policy', { agentId: agent.agentId, enabled: false, allowedApps: [] });
+          toast(`All apps unblocked on ${agent.hostname}`);
+        };
+        actions.appendChild(unblockBtn);
+      }
       body.appendChild(actions);
 
       card.append(thumbWrap, body);
@@ -1106,62 +1123,213 @@
   $('btn-lock-all').addEventListener('click', () => toggleLock('ALL', true));
   $('btn-unlock-all').addEventListener('click', () => toggleLock('ALL', false));
 
+  const COMMON_LAB_APPS = [
+    { label: 'Google Chrome', exe: 'chrome.exe' },
+    { label: 'Microsoft Edge', exe: 'msedge.exe' },
+    { label: 'Mozilla Firefox', exe: 'firefox.exe' },
+    { label: 'VS Code', exe: 'code.exe' },
+    { label: 'Notepad', exe: 'notepad.exe' },
+    { label: 'Calculator', exe: 'calc.exe' },
+    { label: 'MS Word', exe: 'winword.exe' },
+    { label: 'MS Excel', exe: 'excel.exe' },
+    { label: 'MS PowerPoint', exe: 'powerpnt.exe' },
+    { label: 'Tally', exe: 'tally.exe' },
+    { label: 'MS Paint', exe: 'mspaint.exe' },
+    { label: 'Command Prompt', exe: 'cmd.exe' },
+    { label: 'Python', exe: 'python.exe' },
+  ];
+
+  function normAppKey(name) {
+    const s = String(name || '').trim().toLowerCase();
+    return s.endsWith('.exe') ? s.slice(0, -4) : s;
+  }
+
+  function renderPolicyChecklist(agent, selectedList) {
+    const container = $('policy-apps-checklist');
+    if (!container) return;
+    const selectedKeys = new Set((selectedList || []).map(normAppKey).filter(Boolean));
+    const itemsMap = new Map();
+
+    for (const app of COMMON_LAB_APPS) {
+      itemsMap.set(normAppKey(app.exe), { label: app.label, exe: app.exe, running: false });
+    }
+    const liveApps = agent
+      ? (agent.runningApps || [])
+      : Array.from(new Set(state.agents.flatMap((a) => a.runningApps || [])));
+    for (const exe of liveApps) {
+      const k = normAppKey(exe);
+      if (!k) continue;
+      if (itemsMap.has(k)) {
+        itemsMap.get(k).running = true;
+      } else {
+        itemsMap.set(k, { label: exe, exe, running: true });
+      }
+    }
+    for (const raw of (selectedList || [])) {
+      const k = normAppKey(raw);
+      if (k && !itemsMap.has(k)) {
+        itemsMap.set(k, { label: raw, exe: raw, running: false });
+      }
+    }
+
+    container.innerHTML = '';
+    const sorted = Array.from(itemsMap.values()).sort((a, b) => {
+      if (a.running !== b.running) return a.running ? -1 : 1;
+      return a.label.localeCompare(b.label);
+    });
+
+    for (const item of sorted) {
+      const lbl = document.createElement('label');
+      lbl.className = 'checkbox-label';
+      lbl.style.padding = '6px 8px';
+      lbl.style.borderRadius = '8px';
+      lbl.style.background = item.running ? 'rgba(56,189,248,0.12)' : 'rgba(30,41,59,0.55)';
+      lbl.style.border = item.running ? '1px solid rgba(56,189,248,0.35)' : '1px solid rgba(148,163,184,0.15)';
+      lbl.style.fontSize = '0.82rem';
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'policy-app-cb';
+      cb.value = item.exe;
+      cb.checked = selectedKeys.has(normAppKey(item.exe));
+
+      const txt = document.createElement('span');
+      txt.textContent = item.running ? `${item.label} (Open)` : item.label;
+      txt.title = item.exe;
+
+      lbl.append(cb, txt);
+      container.appendChild(lbl);
+    }
+  }
+
   function openPolicyModal(agentId) {
     state.policyTargetAgentId = agentId;
-    const agent = state.agents.find((a) => a.agentId === agentId);
+    const agent = agentId === 'ALL' ? null : state.agents.find((a) => a.agentId === agentId);
     $('policy-modal-title').textContent =
       agentId === 'ALL'
-        ? 'App Allowlist Policy — ALL Lab PCs'
-        : `App Allowlist Policy — ${agent?.hostname || agentId}`;
+        ? 'App Block / Unblock — ALL Lab PCs'
+        : `App Block / Unblock — ${agent?.hostname || agentId}`;
 
     const policy = agent?.appPolicy || { enabled: false, allowedApps: [] };
-    $('policy-enabled-toggle').checked = Boolean(policy.enabled);
-    $('policy-apps-input').value = (policy.allowedApps || []).join(', ');
+    const statusEl = $('policy-status-text');
+    if (statusEl) {
+      if (agentId === 'ALL') {
+        const restrictedCount = state.agents.filter((a) => a.appPolicy?.enabled).length;
+        statusEl.innerHTML = restrictedCount
+          ? `Status: <strong>${restrictedCount} PC(s) currently restricted</strong>`
+          : 'Status: <strong style="color:#4ade80;">All Apps Allowed (Unblocked)</strong>';
+      } else {
+        statusEl.innerHTML = policy.enabled
+          ? `Status: <strong style="color:#fbbf24;">Restricted (${(policy.allowedApps || []).length} apps allowed)</strong>`
+          : 'Status: <strong style="color:#4ade80;">All Apps Allowed (Unblocked)</strong>';
+      }
+    }
+
+    renderPolicyChecklist(agent, policy.allowedApps || []);
+    $('policy-apps-input').value = '';
     openModal('modal-policy');
   }
 
   $('btn-policy-all').addEventListener('click', () => openPolicyModal('ALL'));
 
+  $('btn-unblock-all-apps')?.addEventListener('click', () => {
+    socket.emit('lab:app_policy', {
+      agentId: state.policyTargetAgentId,
+      enabled: false,
+      allowedApps: [],
+    });
+    closeModal('modal-policy');
+    toast(state.policyTargetAgentId === 'ALL' ? 'All apps unblocked on ALL Lab PCs!' : 'All apps unblocked on this PC!');
+  });
+
+  $('btn-policy-clear-selection')?.addEventListener('click', () => {
+    document.querySelectorAll('.policy-app-cb').forEach((cb) => { cb.checked = false; });
+    $('policy-apps-input').value = '';
+  });
+
   document.querySelectorAll('[data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      $('policy-apps-input').value = btn.dataset.preset;
-      $('policy-enabled-toggle').checked = true;
+      const presetList = btn.dataset.preset.split(',').map((s) => s.trim()).filter(Boolean);
+      const agent = state.policyTargetAgentId === 'ALL'
+        ? null
+        : state.agents.find((a) => a.agentId === state.policyTargetAgentId);
+      renderPolicyChecklist(agent, presetList);
     });
   });
 
   $('btn-save-policy').addEventListener('click', () => {
-    const enabled = $('policy-enabled-toggle').checked;
-    const allowedApps = $('policy-apps-input')
+    const checkedApps = Array.from(document.querySelectorAll('.policy-app-cb:checked')).map((cb) => cb.value);
+    const customApps = $('policy-apps-input')
       .value.split(/[\n,]+/)
       .map((s) => s.trim())
       .filter(Boolean);
+    const allowedApps = Array.from(new Set([...checkedApps, ...customApps]));
+
+    if (!allowedApps.length) {
+      toast('Select at least 1 app to keep open, or click "Allow All Apps (Unblock All)".');
+      return;
+    }
 
     socket.emit('lab:app_policy', {
       agentId: state.policyTargetAgentId,
-      enabled,
+      enabled: true,
       allowedApps,
     });
     closeModal('modal-policy');
-    toast(enabled ? 'App Allowlist Policy applied' : 'App Allowlist disabled');
+    toast(`Only ${allowedApps.length} selected app(s) allowed — other apps blocked.`);
   });
 
-  // ----- Remote Control Canvas -----
+  // ----- Remote View & Control Canvas -----
   const canvas = $('remote-canvas');
   const ctx = canvas.getContext('2d');
   const frameImg = new Image();
 
-  function openRemoteControl(agentId) {
+  function setRemoteControlMode(enabled) {
+    state.remoteControlEnabled = Boolean(enabled);
+    const agent = state.agents.find((a) => a.agentId === state.activeRemoteAgentId);
+    const toggleBtn = $('btn-remote-mode-toggle');
+    const keysWrap = $('remote-control-keys');
+    const footerEl = $('remote-footer');
+
+    if (state.remoteControlEnabled) {
+      $('remote-title').textContent = `Remote Control — ${agent?.hostname || ''}`;
+      $('remote-subtitle').textContent = `${agent?.os || ''} · ${agent?.ip || ''} · Control Active (mouse & keyboard enabled)`;
+      if (toggleBtn) {
+        toggleBtn.textContent = 'Control Active (Switch to View Only)';
+        toggleBtn.className = 'btn btn-primary btn-sm';
+      }
+      keysWrap?.classList.remove('hidden');
+      footerEl?.classList.remove('hidden');
+      canvas.style.cursor = 'crosshair';
+      canvas.focus();
+    } else {
+      $('remote-title').textContent = `View Screen — ${agent?.hostname || ''}`;
+      $('remote-subtitle').textContent = `${agent?.os || ''} · ${agent?.ip || ''} · View Only (mouse & keyboard disabled)`;
+      if (toggleBtn) {
+        toggleBtn.textContent = 'View Only (Enable Control)';
+        toggleBtn.className = 'btn btn-outline btn-sm';
+      }
+      keysWrap?.classList.add('hidden');
+      footerEl?.classList.add('hidden');
+      canvas.style.cursor = 'default';
+    }
+  }
+
+  function openRemoteControl(agentId, allowControl = false) {
     const agent = state.agents.find((a) => a.agentId === agentId);
     if (!agent) return;
     state.activeRemoteAgentId = agentId;
-    $('remote-title').textContent = `Remote Control — ${agent.hostname}`;
-    $('remote-subtitle').textContent = `${agent.os} · ${agent.ip}`;
     $('btn-remote-lock-toggle').textContent = agent.locked ? 'Unlock PC' : 'Lock PC';
+    setRemoteControlMode(allowControl);
 
     openModal('modal-remote');
     socket.emit('lab:request_stream', { agentId });
-    canvas.focus();
   }
+
+  $('btn-remote-mode-toggle')?.addEventListener('click', () => {
+    setRemoteControlMode(!state.remoteControlEnabled);
+    toast(state.remoteControlEnabled ? 'Remote Control enabled' : 'Switched to View Only mode');
+  });
 
   $('btn-remote-lock-toggle').addEventListener('click', () => {
     const agent = state.agents.find((a) => a.agentId === state.activeRemoteAgentId);
@@ -1180,7 +1348,7 @@
 
   let lastMoveSent = 0;
   canvas.addEventListener('mousemove', (ev) => {
-    if (!state.activeRemoteAgentId) return;
+    if (!state.activeRemoteAgentId || !state.remoteControlEnabled) return;
     const now = Date.now();
     if (now - lastMoveSent < 60) return;
     lastMoveSent = now;
@@ -1189,33 +1357,33 @@
   });
 
   canvas.addEventListener('click', (ev) => {
-    if (!state.activeRemoteAgentId) return;
+    if (!state.activeRemoteAgentId || !state.remoteControlEnabled) return;
     canvas.focus();
     const { x, y } = getNormalizedCoords(ev);
     socket.emit('lab:input', { agentId: state.activeRemoteAgentId, event: { type: 'click', button: 'left', x, y } });
   });
 
   canvas.addEventListener('dblclick', (ev) => {
-    if (!state.activeRemoteAgentId) return;
+    if (!state.activeRemoteAgentId || !state.remoteControlEnabled) return;
     const { x, y } = getNormalizedCoords(ev);
     socket.emit('lab:input', { agentId: state.activeRemoteAgentId, event: { type: 'dblclick', x, y } });
   });
 
   canvas.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
-    if (!state.activeRemoteAgentId) return;
+    if (!state.activeRemoteAgentId || !state.remoteControlEnabled) return;
     const { x, y } = getNormalizedCoords(ev);
     socket.emit('lab:input', { agentId: state.activeRemoteAgentId, event: { type: 'click', button: 'right', x, y } });
   });
 
   canvas.addEventListener('wheel', (ev) => {
     ev.preventDefault();
-    if (!state.activeRemoteAgentId) return;
+    if (!state.activeRemoteAgentId || !state.remoteControlEnabled) return;
     socket.emit('lab:input', { agentId: state.activeRemoteAgentId, event: { type: 'scroll', dy: ev.deltaY > 0 ? -3 : 3 } });
   });
 
   canvas.addEventListener('keydown', (ev) => {
-    if (!state.activeRemoteAgentId) return;
+    if (!state.activeRemoteAgentId || !state.remoteControlEnabled) return;
     ev.preventDefault();
     if ((ev.ctrlKey || ev.metaKey) && ev.key.length === 1) {
       socket.emit('lab:input', {
@@ -1231,21 +1399,21 @@
 
   document.querySelectorAll('[data-key]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (!state.activeRemoteAgentId) return;
+      if (!state.activeRemoteAgentId || !state.remoteControlEnabled) return;
       socket.emit('lab:input', { agentId: state.activeRemoteAgentId, event: { type: 'key', key: btn.dataset.key } });
     });
   });
 
   document.querySelectorAll('[data-hotkey]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (!state.activeRemoteAgentId) return;
+      if (!state.activeRemoteAgentId || !state.remoteControlEnabled) return;
       socket.emit('lab:input', { agentId: state.activeRemoteAgentId, event: { type: 'hotkey', keys: btn.dataset.hotkey.split('+') } });
     });
   });
 
   function sendRemoteTextInput() {
     const val = $('remote-type-input').value;
-    if (!val || !state.activeRemoteAgentId) return;
+    if (!val || !state.activeRemoteAgentId || !state.remoteControlEnabled) return;
     socket.emit('lab:input', { agentId: state.activeRemoteAgentId, event: { type: 'type', text: val } });
     $('remote-type-input').value = '';
   }
@@ -1437,9 +1605,12 @@
       renderLabAgents();
     });
 
-    socket.on('lab:thumbnail', ({ agentId, image }) => {
+    socket.on('lab:thumbnail', ({ agentId, image, runningApps }) => {
       const agent = state.agents.find((a) => a.agentId === agentId);
-      if (agent) agent.lastThumbnail = image;
+      if (agent) {
+        agent.lastThumbnail = image;
+        if (Array.isArray(runningApps)) agent.runningApps = runningApps;
+      }
       const imgEl = document.getElementById(`thumb-${agentId}`);
       if (imgEl) {
         imgEl.src = `data:image/jpeg;base64,${image}`;

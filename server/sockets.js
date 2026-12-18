@@ -53,6 +53,7 @@ function setupSockets(io, settingsRef) {
       resolution: a.resolution,
       locked: a.locked,
       appPolicy: a.appPolicy,
+      runningApps: a.runningApps || [],
       lastThumbnail: a.lastThumbnail,
       connectedAt: a.connectedAt,
       recentViolations: a.violations.slice(0, 5),
@@ -348,6 +349,9 @@ function setupSockets(io, settingsRef) {
 
       for (const agent of targets) {
         agent.appPolicy = policy;
+        if (!policy.enabled) {
+          agent.violations = [];
+        }
         io.of('/agent').to(agent.socketId).emit('cmd:app_policy', policy);
       }
       broadcastAdminLabState();
@@ -399,6 +403,7 @@ function setupSockets(io, settingsRef) {
       resolution: meta.resolution || { width: 1920, height: 1080 },
       locked: false,
       appPolicy: { enabled: false, allowedApps: [] },
+      runningApps: [],
       lastThumbnail: null,
       connectedAt: new Date().toISOString(),
       violations: [],
@@ -407,10 +412,20 @@ function setupSockets(io, settingsRef) {
     labAgents.set(agentId, agentRecord);
     broadcastAdminLabState();
 
-    socket.on('agent:thumbnail', ({ image } = {}) => {
+    socket.on('agent:thumbnail', ({ image, runningApps } = {}) => {
       if (!image || typeof image !== 'string') return;
       agentRecord.lastThumbnail = image;
-      io.to('admins').emit('lab:thumbnail', { agentId, image });
+      if (Array.isArray(runningApps)) {
+        agentRecord.runningApps = runningApps
+          .map((a) => String(a || '').trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 50);
+      }
+      io.to('admins').emit('lab:thumbnail', {
+        agentId,
+        image,
+        runningApps: agentRecord.runningApps,
+      });
     });
 
     socket.on('agent:frame', ({ image, width, height } = {}) => {
@@ -464,9 +479,22 @@ function setupSockets(io, settingsRef) {
     agentNs.emit('cmd:notify', payload);
   }
 
+  function resetAllAgentsToNormal() {
+    for (const agent of labAgents.values()) {
+      agent.locked = false;
+      agent.appPolicy = { enabled: false, allowedApps: [] };
+      agent.violations = [];
+    }
+    agentNs.emit('cmd:reset_normal');
+    agentNs.emit('cmd:lock', { locked: false });
+    agentNs.emit('cmd:app_policy', { enabled: false, allowedApps: [] });
+    agentNs.emit('cmd:stop_stream');
+  }
+
   return {
     isChatApproved,
     notifyAgents,
+    resetAllAgentsToNormal,
     getStats: () => ({
       browserCount: browserClients.size,
       agentCount: labAgents.size,

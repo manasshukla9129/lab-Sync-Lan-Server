@@ -12,6 +12,7 @@ Features:
 
 import argparse
 import base64
+import ctypes
 import io
 import json
 import os
@@ -31,7 +32,7 @@ import psutil
 import pyautogui
 import requests
 import socketio
-from PIL import Image
+from PIL import Image, ImageDraw
 
 try:
     import tkinter as tk
@@ -53,6 +54,13 @@ PROTECTED_PROCESSES = {
     "audiodg.exe", "spoolsv.exe", "msmpeng.exe", "securityhealthservice.exe",
     "wudfhost.exe", "ntoskrnl.exe", "memory compression", "lsaiso.exe",
     "applicationframehost.exe", "lockapp.exe", "logonui.exe", "taskmgr.exe",
+    "securityhealthsystray.exe", "googleinputhandler.exe", "googleupdate.exe",
+    "googlecrashhandler.exe", "googlecrashhandler64.exe", "onedrive.exe",
+    "searchapp.exe", "searchui.exe", "widgets.exe", "widgetservice.exe",
+    "msedgewebview2.exe", "backgroundtaskhost.exe", "phoneexperiencehost.exe",
+    "systemsettings.exe", "cortana.exe", "yourphone.exe", "inputpersonalization.exe",
+    "tabtip.exe", "imebroker.exe", "chsime.exe", "igfxtray.exe",
+    "nvcontainer.exe", "nvdisplay.container.exe", "rtkauduservice64.exe", "realtekaudio.exe",
     # macOS core
     "kernel_task", "launchd", "windowserver", "loginwindow", "dock", "finder",
     "systemuiserver", "controlcenter", "notificationcenter", "coreaudiod",
@@ -165,7 +173,35 @@ def discover_lan_server(timeout_sec: float = 5.0) -> str | None:
     return None
 
 
-def capture_jpeg_base64(max_width: int = 1280, quality: int = 60) -> tuple[str, int, int]:
+def _draw_cursor_on_image(img: Image.Image, monitor: dict, orig_w: int, orig_h: int):
+    """Overlay the student's live mouse pointer onto the captured frame."""
+    try:
+        mx, my = pyautogui.position()
+        rel_x = mx - int(monitor.get("left", 0))
+        rel_y = my - int(monitor.get("top", 0))
+        if rel_x < 0 or rel_y < 0 or rel_x >= orig_w or rel_y >= orig_h:
+            return
+        scale_x = img.size[0] / float(orig_w)
+        scale_y = img.size[1] / float(orig_h)
+        cx = int(rel_x * scale_x)
+        cy = int(rel_y * scale_y)
+        draw = ImageDraw.Draw(img)
+        draw.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), outline="#38bdf8", width=2)
+        arrow = [
+            (cx, cy),
+            (cx, cy + 19),
+            (cx + 5, cy + 14),
+            (cx + 9, cy + 22),
+            (cx + 12, cy + 20),
+            (cx + 8, cy + 13),
+            (cx + 14, cy + 13),
+        ]
+        draw.polygon(arrow, fill="#ffffff", outline="#000000")
+    except Exception:
+        pass
+
+
+def capture_jpeg_base64(max_width: int = 1280, quality: int = 60, draw_cursor: bool = False) -> tuple[str, int, int]:
     with mss.mss() as sct:
         monitor = sct.monitors[1]
         raw = sct.grab(monitor)
@@ -174,13 +210,36 @@ def capture_jpeg_base64(max_width: int = 1280, quality: int = 60) -> tuple[str, 
         if orig_w > max_width:
             ratio = max_width / float(orig_w)
             img = img.resize((max_width, int(orig_h * ratio)), Image.Resampling.LANCZOS)
+        if draw_cursor:
+            _draw_cursor_on_image(img, monitor, orig_w, orig_h)
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=quality, optimize=True)
         return base64.b64encode(buf.getvalue()).decode("ascii"), orig_w, orig_h
 
 
+def _get_windows_visible_window_pids() -> set[int]:
+    """Return PIDs that own at least one visible titled desktop window on Windows."""
+    pids: set[int] = set()
+    try:
+        user32 = ctypes.windll.user32
+        EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def callback(hwnd, _lparam):
+            if user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd) > 0:
+                pid = ctypes.c_ulong(0)
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if pid.value:
+                    pids.add(int(pid.value))
+            return True
+
+        user32.EnumWindows(EnumWindowsProc(callback), 0)
+    except Exception:
+        pass
+    return pids
+
+
 class AppPolicyEnforcer:
-    """Enforces an Admin-defined allowlist of user applications safely."""
+    """Enforces an Admin-defined allowlist of visible user GUI applications safely."""
 
     def __init__(self, on_violation):
         self.enabled = False
@@ -204,42 +263,68 @@ class AppPolicyEnforcer:
             self.enabled = bool(enabled)
             self.allowed_apps = [a.strip().lower() for a in (allowed_apps or []) if a.strip()]
 
-    def _is_allowed(self, proc_name: str, exe_path: str) -> bool:
+    def _is_protected(self, proc_name: str) -> bool:
         name_l = proc_name.lower()
         stem = name_l[:-4] if name_l.endswith(".exe") else name_l
-        if name_l in PROTECTED_PROCESSES or stem in PROTECTED_PROCESSES:
+        return name_l in PROTECTED_PROCESSES or stem in PROTECTED_PROCESSES
+
+    def _is_allowed(self, proc_name: str, exe_path: str) -> bool:
+        if self._is_protected(proc_name):
             return True
+        name_l = proc_name.lower()
+        stem = name_l[:-4] if name_l.endswith(".exe") else name_l
         for allowed in self.allowed_apps:
             a_stem = allowed[:-4] if allowed.endswith(".exe") else allowed
             if allowed == name_l or a_stem == stem or a_stem in name_l or a_stem in exe_path.lower():
                 return True
         return False
 
-    def _is_user_gui_app(self, proc_info: dict) -> bool:
+    def _is_user_gui_app(self, proc_info: dict, visible_pids: set[int] | None = None) -> bool:
         exe = (proc_info.get("exe") or "").lower()
         if not exe:
             return False
         if self.is_macos:
             return "/applications/" in exe and ".app/contents/macos/" in exe
         if self.is_windows:
+            pid = proc_info.get("pid")
+            if visible_pids is not None and pid not in visible_pids:
+                return False
             if "\\windows\\system32\\" in exe or "\\windows\\syswow64\\" in exe:
                 base = os.path.basename(exe)
-                return base in {"notepad.exe", "calc.exe", "mspaint.exe", "wordpad.exe"}
+                return base in {"notepad.exe", "calc.exe", "mspaint.exe", "wordpad.exe", "cmd.exe"}
             user = (proc_info.get("username") or "").lower()
             return bool(self.current_user and user == self.current_user)
         return False
+
+    def get_running_gui_apps(self) -> list[str]:
+        visible_pids = _get_windows_visible_window_pids() if self.is_windows else None
+        found: set[str] = set()
+        for proc in psutil.process_iter(["pid", "name", "exe", "username"]):
+            try:
+                info = proc.info
+                if info["pid"] == self.my_pid:
+                    continue
+                name = (info.get("name") or "").strip()
+                if not name or self._is_protected(name):
+                    continue
+                if self._is_user_gui_app(info, visible_pids):
+                    found.add(name)
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                continue
+        return sorted(found, key=lambda s: s.lower())
 
     def check_once(self):
         with self.lock:
             if not self.enabled:
                 return
 
+        visible_pids = _get_windows_visible_window_pids() if self.is_windows else None
         for proc in psutil.process_iter(["pid", "name", "exe", "username"]):
             try:
                 info = proc.info
                 if info["pid"] == self.my_pid:
                     continue
-                if not self._is_user_gui_app(info):
+                if not self._is_user_gui_app(info, visible_pids):
                     continue
                 name = info.get("name") or ""
                 exe = info.get("exe") or ""
@@ -609,7 +694,14 @@ def main():
     stream_opts = {"fps": 12, "quality": 65}
     is_locked = False
 
+    last_violation_sent: dict[str, float] = {}
+
     def report_violation(app_name: str):
+        now = time.time()
+        key = app_name.lower()
+        if now - last_violation_sent.get(key, 0.0) < 15.0:
+            return
+        last_violation_sent[key] = now
         print(f"[POLICY] Blocked unauthorized app: {app_name}")
         if sio.connected:
             sio.emit(
@@ -632,11 +724,24 @@ def main():
     def connect():
         print(f"[CONNECTED] {pc_name} -> {active_server_url}")
 
+    def reset_to_normal():
+        nonlocal is_locked
+        streaming_event.clear()
+        lock_ui.set_viewing_indicator(False)
+        if is_locked:
+            is_locked = False
+            lock_ui.set_locked(False)
+        policy_enforcer.update(False, [])
+        print("[RESET] Server stopped/disconnected — PC restored to normal (unlocked, all apps allowed).")
+
     @sio.event(namespace="/agent")
     def disconnect():
         print("[DISCONNECTED] Will auto-reconnect...")
-        streaming_event.clear()
-        lock_ui.set_viewing_indicator(False)
+        reset_to_normal()
+
+    @sio.on("cmd:reset_normal", namespace="/agent")
+    def on_reset_normal(_data=None):
+        reset_to_normal()
 
     @sio.on("cmd:start_stream", namespace="/agent")
     def on_start_stream(data=None):
@@ -688,8 +793,13 @@ def main():
         while not stop_event.is_set():
             if sio.connected and not streaming_event.is_set():
                 try:
-                    img_b64, _, _ = capture_jpeg_base64(max_width=480, quality=45)
-                    sio.emit("agent:thumbnail", {"image": img_b64}, namespace="/agent")
+                    img_b64, _, _ = capture_jpeg_base64(max_width=480, quality=45, draw_cursor=False)
+                    running_apps = policy_enforcer.get_running_gui_apps()
+                    sio.emit(
+                        "agent:thumbnail",
+                        {"image": img_b64, "runningApps": running_apps},
+                        namespace="/agent",
+                    )
                 except Exception:
                     pass
             time.sleep(thumb_interval)
@@ -700,7 +810,7 @@ def main():
                 t0 = time.time()
                 try:
                     img_b64, w, h = capture_jpeg_base64(
-                        max_width=1280, quality=stream_opts["quality"]
+                        max_width=1280, quality=stream_opts["quality"], draw_cursor=True
                     )
                     sio.emit(
                         "agent:frame",

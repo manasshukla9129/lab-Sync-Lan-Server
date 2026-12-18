@@ -390,9 +390,19 @@ async function startServer() {
   });
 }
 
+let shuttingDown = false;
 function cleanupAndExit() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try {
+    if (socketStats && typeof socketStats.resetAllAgentsToNormal === 'function') {
+      socketStats.resetAllAgentsToNormal();
+    }
+  } catch (err) {
+    console.warn('Could not notify agents to reset:', err.message);
+  }
   clearSessionFiles();
-  process.exit(0);
+  setTimeout(() => process.exit(0), 250);
 }
 
 process.on('SIGINT', cleanupAndExit);
