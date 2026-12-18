@@ -108,7 +108,6 @@ class ServerLauncherApp:
         self.my_hostname = socket.gethostname()
         self.my_ip = get_lan_ip()
         self.active_lan_url = build_url(self.my_ip, PORT)
-        self.active_admin_url = build_url("localhost", PORT, "/#admin")
 
         self.root = tk.Tk()
         self.root.title("LabSync LAN — by Manas Shukla")
@@ -169,29 +168,14 @@ class ServerLauncherApp:
 
         tk.Button(
             btn_frame,
-            text="Open Admin Panel",
-            command=lambda: webbrowser.open(self.active_admin_url),
+            text="Open LabSync App",
+            command=lambda: webbrowser.open(self.active_lan_url),
             font=("Segoe UI", 10, "bold"),
             bg="#4f46e5",
             fg="#ffffff",
             activebackground="#4338ca",
             activeforeground="#ffffff",
-            padx=14,
-            pady=7,
-            relief="flat",
-            cursor="hand2",
-        ).pack(side="left", padx=6)
-
-        tk.Button(
-            btn_frame,
-            text="Open File Hub",
-            command=lambda: webbrowser.open(self.active_lan_url),
-            font=("Segoe UI", 10),
-            bg="#1e293b",
-            fg="#f1f5f9",
-            activebackground="#334155",
-            activeforeground="#ffffff",
-            padx=14,
+            padx=18,
             pady=7,
             relief="flat",
             cursor="hand2",
@@ -268,7 +252,7 @@ class ServerLauncherApp:
 
         self.root.after(
             0,
-            lambda: self.status_var.set("Server started — click Open Admin Panel"),
+            lambda: self.status_var.set("Server started — click Open LabSync App"),
         )
 
     def on_remote_server_found(self, remote: dict):
@@ -276,13 +260,12 @@ class ServerLauncherApp:
         port = remote["port"]
         hostname = remote["hostname"]
         self.active_lan_url = build_url(host, port)
-        self.active_admin_url = build_url(host, port, "/#admin")
         self.status_var.set(f"Active Server already running on {hostname} (Duplicate blocked)")
         self.status_lbl.configure(fg="#38bdf8")
         self.server_pc_var.set(f"Active Server PC: {hostname} ({host})")
         self.url_var.set(f"LAN URL: {self.active_lan_url}")
         self.exit_btn_var.set("Close Window")
-        webbrowser.open(self.active_admin_url)
+        webbrowser.open(self.active_lan_url)
 
     def on_local_ready(self, already_running: bool):
         if already_running:
@@ -293,7 +276,7 @@ class ServerLauncherApp:
         self.status_lbl.configure(fg="#34d399")
         self.server_pc_var.set(f"Active Server PC: {self.my_hostname} ({self.my_ip})")
         self.url_var.set(f"LAN URL: {self.active_lan_url}")
-        webbrowser.open(self.active_admin_url)
+        webbrowser.open(self.active_lan_url)
 
     def stop_and_exit(self):
         if self.server_proc and self.started_by_me:

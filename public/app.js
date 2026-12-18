@@ -120,23 +120,43 @@
   // =========================================================
   // HIDDEN ADMIN ACCESS (#admin, Ctrl/Cmd+Shift+A, or triple-click footer)
   // =========================================================
+  function showAuthFormView(mode) {
+    $('auth-form').classList.toggle('hidden', mode !== 'login');
+    $('recovery-form').classList.toggle('hidden', mode !== 'recovery');
+    $('recovery-key-reveal').classList.toggle('hidden', mode !== 'reveal');
+    $('auth-error').classList.add('hidden');
+    $('recovery-error').classList.add('hidden');
+
+    if (mode === 'login') {
+      $('btn-show-recovery').classList.toggle('hidden', !state.adminConfigured);
+      if (!state.adminConfigured) {
+        $('auth-gate-title').textContent = 'First-Time Admin Setup';
+        $('auth-gate-desc').textContent =
+          'Create your Institute Admin password (minimum 8 characters). Only the Teacher should know this password.';
+        $('auth-submit-btn').textContent = 'Create Admin Account';
+      } else {
+        $('auth-gate-title').textContent = 'Admin Login';
+        $('auth-gate-desc').textContent =
+          'Sign in as Institute Admin to unlock Lab Control and broadcast management.';
+        $('auth-submit-btn').textContent = 'Login as Admin';
+      }
+    } else if (mode === 'recovery') {
+      $('auth-gate-title').textContent = 'Teacher Password Reset';
+      $('auth-gate-desc').textContent =
+        'Enter BOTH your one-time Master Recovery Key and your Institute Lab Key to set a new Admin password.';
+    } else if (mode === 'reveal') {
+      $('auth-gate-title').textContent = 'Master Recovery Key';
+      $('auth-gate-desc').textContent =
+        'Keep this key private. Students cannot reset the Admin password without BOTH this key and your Institute Lab Key.';
+    }
+  }
+
   function openAdminAuthModal() {
     if (state.isAdmin) {
       switchTab('lab');
       return;
     }
-    $('auth-error').classList.add('hidden');
-    if (!state.adminConfigured) {
-      $('auth-gate-title').textContent = 'First-Time Admin Setup';
-      $('auth-gate-desc').textContent =
-        'Create your Institute Admin password (minimum 8 characters) to unlock Lab Control.';
-      $('auth-submit-btn').textContent = 'Create Admin Account';
-    } else {
-      $('auth-gate-title').textContent = 'Admin Login';
-      $('auth-gate-desc').textContent =
-        'Sign in as Institute Admin to unlock Lab Control and broadcast management.';
-      $('auth-submit-btn').textContent = 'Login as Admin';
-    }
+    showAuthFormView('login');
     openModal('modal-admin-auth');
     setTimeout(() => $('auth-password').focus(), 60);
   }
@@ -368,6 +388,28 @@
     toast('Logged out from Admin');
   });
 
+  async function finishAdminSignIn(username) {
+    await loadAuthStatus();
+    reconnectSocket();
+    loadFiles();
+    switchTab('lab');
+    toast(`Welcome, ${username}`);
+  }
+
+  $('btn-show-recovery').addEventListener('click', () => showAuthFormView('recovery'));
+  $('btn-back-to-login').addEventListener('click', () => showAuthFormView('login'));
+
+  $('btn-copy-recovery-key').addEventListener('click', async () => {
+    const ok = await copyToClipboard($('recovery-key-display').textContent);
+    toast(ok ? 'Master Recovery Key copied!' : 'Copy failed — please note it down manually');
+  });
+
+  $('btn-recovery-saved').addEventListener('click', async () => {
+    $('recovery-key-display').textContent = '';
+    closeModal('modal-admin-auth');
+    await finishAdminSignIn(state.adminUsername || 'admin');
+  });
+
   $('auth-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = $('auth-error');
@@ -390,12 +432,44 @@
     }
 
     $('auth-password').value = '';
-    closeModal('modal-admin-auth');
-    await loadAuthStatus();
-    reconnectSocket();
-    loadFiles();
-    switchTab('lab');
-    toast(`Welcome, ${data.username}`);
+    if (data.recoveryKey) {
+      state.adminUsername = data.username;
+      $('recovery-key-display').textContent = data.recoveryKey;
+      showAuthFormView('reveal');
+    } else {
+      closeModal('modal-admin-auth');
+      await finishAdminSignIn(data.username);
+    }
+  });
+
+  $('recovery-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('recovery-error');
+    errEl.classList.add('hidden');
+
+    const recoveryKey = $('recovery-key-input').value.trim();
+    const labKey = $('recovery-lab-key-input').value.trim();
+    const newPassword = $('recovery-new-pass-input').value;
+
+    const res = await fetch('/api/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recoveryKey, labKey, newPassword }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      errEl.textContent = data.error || 'Password reset failed';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    $('recovery-key-input').value = '';
+    $('recovery-lab-key-input').value = '';
+    $('recovery-new-pass-input').value = '';
+    state.adminUsername = data.username;
+    $('recovery-key-display').textContent = data.recoveryKey;
+    showAuthFormView('reveal');
+    toast('Password reset! Save your new Master Recovery Key.');
   });
 
   $('btn-show-qr').addEventListener('click', () => openModal('modal-qr'));

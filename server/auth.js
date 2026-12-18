@@ -67,18 +67,33 @@ function hashPassword(password, salt) {
   return crypto.scryptSync(password, salt, 64).toString('hex');
 }
 
+function normalizeRecoveryKey(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function generateRecoveryKey() {
+  const hex = crypto.randomBytes(8).toString('hex').toUpperCase();
+  return `LABS-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+}
+
 function setAdminPassword(username, password) {
   const data = ensureSecrets();
   const salt = crypto.randomBytes(16).toString('hex');
   const passwordHash = hashPassword(password, salt);
+  const recoveryKey = generateRecoveryKey();
+  const recoverySalt = crypto.randomBytes(16).toString('hex');
+  const recoveryHash = hashPassword(normalizeRecoveryKey(recoveryKey), recoverySalt);
+
   data.admin = {
     username: String(username || 'admin').trim() || 'admin',
     salt,
     passwordHash,
+    recoverySalt,
+    recoveryHash,
     updatedAt: new Date().toISOString(),
   };
   saveAuthData(data);
-  return data.admin;
+  return { ...data.admin, recoveryKey };
 }
 
 function verifyAdminCredentials(username, password) {
@@ -91,6 +106,27 @@ function verifyAdminCredentials(username, password) {
   const stored = Buffer.from(data.admin.passwordHash, 'hex');
   if (derived.length !== stored.length) return false;
   return crypto.timingSafeEqual(derived, stored);
+}
+
+function verifyRecoveryKey(providedKey) {
+  const data = loadAuthData();
+  if (!data.admin || !data.admin.recoveryHash || !data.admin.recoverySalt) return false;
+  const normalized = normalizeRecoveryKey(providedKey);
+  if (!normalized) return false;
+  const derived = Buffer.from(hashPassword(normalized, data.admin.recoverySalt), 'hex');
+  const stored = Buffer.from(data.admin.recoveryHash, 'hex');
+  if (derived.length !== stored.length) return false;
+  return crypto.timingSafeEqual(derived, stored);
+}
+
+function resetAdminPasswordWithRecovery(recoveryKey, labKey, newPassword) {
+  const data = loadAuthData();
+  if (!data.admin) return { ok: false, error: 'Admin is not configured yet.' };
+  if (!verifyRecoveryKey(recoveryKey) || !verifyAgentSecret(String(labKey || '').trim())) {
+    return { ok: false, error: 'Invalid Master Recovery Key or Institute Lab Key.' };
+  }
+  const updated = setAdminPassword(data.admin.username, newPassword);
+  return { ok: true, username: updated.username, recoveryKey: updated.recoveryKey };
 }
 
 function verifyAgentSecret(providedSecret) {
@@ -230,6 +266,8 @@ module.exports = {
   isAdminConfigured,
   setAdminPassword,
   verifyAdminCredentials,
+  verifyRecoveryKey,
+  resetAdminPasswordWithRecovery,
   verifyAgentSecret,
   createSessionToken,
   verifySessionToken,

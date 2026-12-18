@@ -266,7 +266,7 @@
     </div>
   </footer>
 
-  <!-- ==================== MODAL: HIDDEN ADMIN LOGIN ==================== -->
+  <!-- ==================== MODAL: HIDDEN ADMIN LOGIN & TEACHER RECOVERY ==================== -->
   <div id="modal-admin-auth" class="modal hidden">
     <div class="modal-backdrop" data-close="modal-admin-auth"></div>
     <div class="modal-box modal-sm">
@@ -276,6 +276,7 @@
       </div>
       <div class="modal-body">
         <p class="muted small" id="auth-gate-desc">Sign in as Institute Admin to unlock Lab Control and broadcast management.</p>
+
         <form id="auth-form" class="auth-form">
           <label>
             <span>Admin Username</span>
@@ -287,7 +288,36 @@
           </label>
           <p class="error-text hidden" id="auth-error"></p>
           <button type="submit" class="btn btn-primary" id="auth-submit-btn">Login as Admin</button>
+          <button type="button" class="btn btn-ghost btn-sm hidden" id="btn-show-recovery" style="margin-top:4px;">Forgot Password? (Teacher Recovery)</button>
         </form>
+
+        <form id="recovery-form" class="auth-form hidden">
+          <label>
+            <span>Master Recovery Key (given at setup)</span>
+            <input type="text" id="recovery-key-input" class="input" required placeholder="LABS-XXXX-XXXX-XXXX-XXXX" autocomplete="off" />
+          </label>
+          <label>
+            <span>Institute Lab Key (Agent Secret)</span>
+            <input type="password" id="recovery-lab-key-input" class="input" required placeholder="Your Institute Lab Key" autocomplete="off" />
+          </label>
+          <label>
+            <span>New Admin Password</span>
+            <input type="password" id="recovery-new-pass-input" class="input" required minlength="8" placeholder="Minimum 8 characters" autocomplete="new-password" />
+          </label>
+          <p class="error-text hidden" id="recovery-error"></p>
+          <button type="submit" class="btn btn-primary">Verify &amp; Reset Password</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-back-to-login">Back to Admin Login</button>
+        </form>
+
+        <div id="recovery-key-reveal" class="secret-box hidden" style="margin-top:0;">
+          <div class="secret-header">
+            <strong>Save Your Master Recovery Key</strong>
+            <button type="button" class="btn btn-outline btn-xs" id="btn-copy-recovery-key">Copy</button>
+          </div>
+          <code id="recovery-key-display" class="secret-code"></code>
+          <p class="muted small">Write this down or save it safely on your phone. It is shown <strong>only once</strong> and is required (along with your Institute Lab Key) if you ever forget your Admin password.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-recovery-saved" style="width:100%;margin-top:8px;">I Have Saved It — Continue to Lab Control</button>
+        </div>
       </div>
     </div>
   </div>

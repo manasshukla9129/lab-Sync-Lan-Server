@@ -27,6 +27,7 @@ const {
   isAdminConfigured,
   setAdminPassword,
   verifyAdminCredentials,
+  resetAdminPasswordWithRecovery,
   createSessionToken,
   getAdminFromRequest,
   requireAdmin,
@@ -173,7 +174,39 @@ app.post('/api/auth/setup', (req, res) => {
   const created = setAdminPassword(username || 'admin', String(password));
   const token = createSessionToken(created.username);
   setSessionCookie(res, token, Boolean(req.secure));
-  return res.status(201).json({ ok: true, username: created.username });
+  return res.status(201).json({
+    ok: true,
+    username: created.username,
+    recoveryKey: created.recoveryKey,
+  });
+});
+
+// Teacher-Only Password Reset (requires BOTH Master Recovery Key + Institute Lab Key, rate-limited)
+app.post('/api/auth/reset-password', (req, res) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const limit = checkRateLimit(ip);
+  if (!limit.allowed) {
+    return res.status(429).json({
+      error: `Too many reset attempts. Try again in ${limit.retryAfterSec}s.`,
+    });
+  }
+  const { recoveryKey, labKey, newPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters long.' });
+  }
+  const result = resetAdminPasswordWithRecovery(recoveryKey, labKey, String(newPassword));
+  if (!result.ok) {
+    recordFailedLogin(ip);
+    return res.status(401).json({ error: result.error });
+  }
+  clearFailedLogins(ip);
+  const token = createSessionToken(result.username);
+  setSessionCookie(res, token, Boolean(req.secure));
+  return res.json({
+    ok: true,
+    username: result.username,
+    recoveryKey: result.recoveryKey,
+  });
 });
 
 // Admin Login (rate-limited)
