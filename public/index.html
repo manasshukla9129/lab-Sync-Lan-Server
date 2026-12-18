@@ -47,7 +47,6 @@
         <span class="online-dot"></span>
         <span id="connected-count">1</span> online
       </div>
-      <button class="btn btn-outline btn-sm" id="btn-install-app" title="Install on Desktop or Mobile">Install App</button>
       <button class="btn btn-outline btn-sm" id="btn-show-qr">QR Connect</button>
       <button class="btn btn-danger-soft btn-sm hidden" id="btn-admin-logout">Logout</button>
     </div>
@@ -234,7 +233,10 @@
           <h2>Live Screen Share</h2>
           <p class="muted">Watch live instructor broadcasts in HD over local Wi-Fi/LAN. Your screen is never visible unless you choose to share it.</p>
         </div>
-        <div class="btn-group" id="screen-share-controls">
+        <div class="btn-group" id="screen-share-controls" style="flex-wrap:wrap;align-items:center;">
+          <select id="screen-recipient-select" class="input input-sm" title="Choose who can see your screen">
+            <option value="ALL">Share with: All Devices (सभी को)</option>
+          </select>
           <button class="btn btn-primary hidden" id="btn-start-share">Share My Screen / App</button>
           <button class="btn btn-outline hidden" id="btn-start-cam-share">Share Camera (Mobile/PC)</button>
           <button class="btn btn-danger hidden" id="btn-stop-share">Stop Sharing</button>
@@ -380,28 +382,6 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: INSTALL APP GUIDE ==================== -->
-  <div id="modal-install" class="modal hidden">
-    <div class="modal-backdrop" data-close="modal-install"></div>
-    <div class="modal-box modal-sm">
-      <div class="modal-header">
-        <h3>Install LabSync LAN App</h3>
-        <button class="icon-btn" data-close="modal-install">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="muted small" style="margin-bottom: 12px;">Install this web app on your Desktop or Mobile so you never have to type the URL again:</p>
-        <ul class="install-steps">
-          <li><strong>Chrome / Edge (Windows &amp; Mac):</strong> Click the <strong>Install icon</strong> in the address bar (or Menu &rarr; <em>Install LabSync LAN</em>).</li>
-          <li><strong>Safari (macOS):</strong> Click <strong>File &rarr; Add to Dock...</strong> in the top menu bar.</li>
-          <li><strong>iPhone / iPad (Safari):</strong> Tap <strong>Share &rarr; Add to Home Screen</strong>.</li>
-          <li><strong>Android (Chrome):</strong> Tap <strong>Menu (&vellip;) &rarr; Add to Home screen / Install app</strong>.</li>
-        </ul>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-primary btn-sm" data-close="modal-install">Got it</button>
-      </div>
-    </div>
-  </div>
 
   <!-- ==================== MODAL: QR CONNECT ==================== -->
   <div id="modal-qr" class="modal hidden">

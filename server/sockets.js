@@ -69,6 +69,26 @@ function setupSockets(io, settingsRef) {
     broadcastClientsState();
   }
 
+  function canClientSeeBroadcast(clientInfo, b) {
+    if (!b) return false;
+    if (!b.targetDeviceId || b.targetDeviceId === 'ALL') return true;
+    if (!clientInfo) return false;
+    return (
+      clientInfo.deviceId === b.targetDeviceId ||
+      clientInfo.deviceId === b.broadcasterDeviceId
+    );
+  }
+
+  function getVisibleBroadcastersFor(clientInfo) {
+    return Array.from(activeBroadcasters.values()).filter((b) => canClientSeeBroadcast(clientInfo, b));
+  }
+
+  function broadcastBroadcastersState() {
+    for (const [sid, cInfo] of browserClients.entries()) {
+      io.to(sid).emit('screen:broadcasters', getVisibleBroadcastersFor(cInfo));
+    }
+  }
+
   function broadcastClientsState() {
     const browsers = Array.from(browserClients.values());
     const agents = Array.from(labAgents.values()).map((a) => ({
@@ -90,11 +110,13 @@ function setupSockets(io, settingsRef) {
     const uniqueBrowsers = Array.from(seen.values());
     const allDevices = [...uniqueBrowsers, ...agents];
 
-    io.emit('network:clients', {
-      count: allDevices.length,
-      clients: allDevices,
-      broadcasters: Array.from(activeBroadcasters.values()),
-    });
+    for (const [sid, cInfo] of browserClients.entries()) {
+      io.to(sid).emit('network:clients', {
+        count: allDevices.length,
+        clients: allDevices,
+        broadcasters: getVisibleBroadcastersFor(cInfo),
+      });
+    }
   }
 
   // =========================================================
@@ -190,10 +212,11 @@ function setupSockets(io, settingsRef) {
       }
     });
 
-    // ----- WebRTC Screen Share Signaling (1-to-Many Broadcast or Approved 1-to-1 Help) -----
-    socket.on('screen:start_broadcast', ({ label, helpTargetDeviceId } = {}, cb) => {
+    // ----- WebRTC Screen Share Signaling (All Devices OR Private Targeted 1-to-1) -----
+    socket.on('screen:start_broadcast', ({ label, targetDeviceId, targetDeviceName, helpTargetDeviceId } = {}, cb) => {
       const existing = browserClients.get(socket.id);
       if (!existing) return;
+      const cleanTargetId = String(helpTargetDeviceId || targetDeviceId || 'ALL').trim().slice(0, 64) || 'ALL';
       const isApprovedHelp = Boolean(
         helpTargetDeviceId && isChatApproved(existing.deviceId, helpTargetDeviceId)
       );
@@ -204,24 +227,35 @@ function setupSockets(io, settingsRef) {
 
       const info = {
         socketId: socket.id,
+        broadcasterDeviceId: existing.deviceId,
         broadcasterName: label || existing.name,
         isAdmin: existing.isAdmin,
+        targetDeviceId: cleanTargetId,
+        targetDeviceName: cleanTargetId === 'ALL' ? 'All Devices' : String(targetDeviceName || 'Selected Device').slice(0, 40),
         startedAt: new Date().toISOString(),
       };
       activeBroadcasters.set(socket.id, info);
-      io.emit('screen:broadcasters', Array.from(activeBroadcasters.values()));
+      broadcastBroadcastersState();
+      if (cleanTargetId !== 'ALL') {
+        io.to(`device:${cleanTargetId}`).emit('screen:direct_shared', {
+          from: info.broadcasterName,
+          broadcasterId: socket.id,
+        });
+      }
       if (cb) cb({ ok: true });
     });
 
     socket.on('screen:stop_broadcast', () => {
       if (activeBroadcasters.delete(socket.id)) {
         io.emit('screen:broadcast_ended', { broadcasterId: socket.id });
-        io.emit('screen:broadcasters', Array.from(activeBroadcasters.values()));
+        broadcastBroadcastersState();
       }
     });
 
     socket.on('screen:watch', ({ broadcasterId } = {}) => {
-      if (!activeBroadcasters.has(broadcasterId)) return;
+      const b = activeBroadcasters.get(broadcasterId);
+      const watcher = browserClients.get(socket.id);
+      if (!b || !canClientSeeBroadcast(watcher, b)) return;
       io.to(broadcasterId).emit('screen:watcher_joined', { watcherId: socket.id });
     });
 
@@ -324,7 +358,7 @@ function setupSockets(io, settingsRef) {
 
       if (activeBroadcasters.delete(socket.id)) {
         io.emit('screen:broadcast_ended', { broadcasterId: socket.id });
-        io.emit('screen:broadcasters', Array.from(activeBroadcasters.values()));
+        broadcastBroadcastersState();
       }
       const watchedAgentId = activeRemoteSessions.get(socket.id);
       if (watchedAgentId) {

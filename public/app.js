@@ -254,9 +254,12 @@
 
     const textSelect = $('text-recipient-select');
     const prevTextTarget = textSelect ? textSelect.value : 'ALL';
+    const screenSelect = $('screen-recipient-select');
+    const prevScreenTarget = screenSelect ? screenSelect.value : 'ALL';
 
     select.innerHTML = '<option value="ALL">Send to: All Devices (सभी को)</option>';
     if (textSelect) textSelect.innerHTML = '<option value="ALL">Send to: All Devices (सभी को)</option>';
+    if (screenSelect) screenSelect.innerHTML = '<option value="ALL">Share with: All Devices (सभी को)</option>';
 
     for (const c of clients) {
       if (c.deviceId === state.myDeviceId) continue;
@@ -271,11 +274,21 @@
         opt2.textContent = label;
         textSelect.appendChild(opt2);
       }
+      if (screenSelect) {
+        const opt3 = document.createElement('option');
+        opt3.value = c.deviceId;
+        opt3.textContent = `Share ONLY with: ${c.name} (${getDeviceTypeLabel(c)})`;
+        screenSelect.appendChild(opt3);
+      }
     }
     select.value = state.selectedRecipientId;
     if (textSelect) {
       const textTargetStillExists = prevTextTarget === 'ALL' || clients.some((c) => c.deviceId === prevTextTarget);
       textSelect.value = textTargetStillExists ? prevTextTarget : 'ALL';
+    }
+    if (screenSelect) {
+      const screenTargetStillExists = prevScreenTarget === 'ALL' || clients.some((c) => c.deviceId === prevScreenTarget);
+      screenSelect.value = screenTargetStillExists ? prevScreenTarget : 'ALL';
     }
     updateBroadcastCheckboxVisibility();
 
@@ -791,11 +804,22 @@
   // =========================================================
   const RTC_CONFIG = { iceServers: [] };
 
+  function getSelectedScreenTarget(overrideTargetId = null) {
+    const targetId =
+      typeof overrideTargetId === 'string' && overrideTargetId
+        ? overrideTargetId
+        : ($('screen-recipient-select')?.value || 'ALL');
+    if (targetId === 'ALL') return { targetDeviceId: 'ALL', targetDeviceName: 'All Devices' };
+    const peer = state.connectedClients.find((c) => c.deviceId === targetId);
+    return { targetDeviceId: targetId, targetDeviceName: peer?.name || 'Selected Device' };
+  }
+
   async function startCameraShare() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast('Camera sharing requires HTTPS mode over LAN — click "switch to HTTPS mode" above.');
       return;
     }
+    const { targetDeviceId, targetDeviceName } = getSelectedScreenTarget();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
@@ -804,14 +828,18 @@
       state.localStream = stream;
       const baseLabel = $('sender-name-input').value.trim() || state.myDeviceName || 'Mobile Camera';
       const label = `${baseLabel} (Live Camera)`;
-      socket.emit('screen:start_broadcast', { label }, (ack) => {
+      socket.emit('screen:start_broadcast', { label, targetDeviceId, targetDeviceName }, (ack) => {
         if (!ack?.ok) {
           toast(ack?.error || 'Camera sharing not permitted');
           stopScreenShare();
           return;
         }
         updateScreenShareControls();
-        toast('Live camera broadcast started! Anyone on LAN can now watch.');
+        toast(
+          targetDeviceId === 'ALL'
+            ? 'Live camera broadcast started for All Devices.'
+            : `Live camera shared privately with ${targetDeviceName} only!`
+        );
       });
       stream.getVideoTracks()[0].addEventListener('ended', () => stopScreenShare());
     } catch (err) {
@@ -832,6 +860,7 @@
       return;
     }
     const targetPeerId = typeof helpTargetDeviceId === 'string' && helpTargetDeviceId !== 'ALL' ? helpTargetDeviceId : null;
+    const { targetDeviceId, targetDeviceName } = getSelectedScreenTarget(targetPeerId);
 
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -845,15 +874,23 @@
         (state.isAdmin ? `${state.adminUsername} (Host Screen)` : 'LAN Screen Share');
       const label = targetPeerId ? `${baseLabel} (Help Screen)` : baseLabel;
 
-      socket.emit('screen:start_broadcast', { label, helpTargetDeviceId: targetPeerId }, (ack) => {
-        if (!ack?.ok) {
-          toast(ack?.error || 'Screen sharing not permitted');
-          stopScreenShare();
-          return;
+      socket.emit(
+        'screen:start_broadcast',
+        { label, targetDeviceId, targetDeviceName, helpTargetDeviceId: targetPeerId },
+        (ack) => {
+          if (!ack?.ok) {
+            toast(ack?.error || 'Screen sharing not permitted');
+            stopScreenShare();
+            return;
+          }
+          updateScreenShareControls();
+          toast(
+            targetDeviceId === 'ALL'
+              ? 'Screen broadcast started! Anyone on LAN can now watch.'
+              : `Screen shared privately with ${targetDeviceName} only!`
+          );
         }
-        updateScreenShareControls();
-        toast(targetPeerId ? 'Help screen sharing started! Your chat partner can watch in Screen Share tab.' : 'Screen broadcast started! Anyone on LAN can now watch.');
-      });
+      );
 
       stream.getVideoTracks()[0].addEventListener('ended', () => stopScreenShare());
     } catch (err) {
@@ -928,7 +965,15 @@
       title.textContent = b.broadcasterName;
       const meta = document.createElement('div');
       meta.className = 'muted small';
-      meta.textContent = b.isAdmin ? 'Host Broadcast · Live' : 'LAN Broadcast · Live';
+      const isPrivate = b.targetDeviceId && b.targetDeviceId !== 'ALL';
+      if (isPrivate) {
+        meta.textContent =
+          b.targetDeviceId === state.myDeviceId
+            ? 'Private Screen Share for You · Live'
+            : `Private for: ${b.targetDeviceName || 'Selected Device'} · Live`;
+      } else {
+        meta.textContent = b.isAdmin ? 'Host Broadcast (All Devices) · Live' : 'LAN Broadcast (All Devices) · Live';
+      }
       info.append(title, meta);
 
       const btn = document.createElement('button');
@@ -1336,6 +1381,10 @@
     socket.on('screen:broadcasters', (list) => {
       state.broadcasters = list || [];
       renderBroadcasters();
+    });
+
+    socket.on('screen:direct_shared', ({ from }) => {
+      toast(`${from} is sharing their screen privately with you! Open Screen Share tab to watch.`);
     });
 
     socket.on('screen:broadcast_ended', ({ broadcasterId }) => {
