@@ -43,12 +43,12 @@ jobs:
 
       - name: Build standalone LabSyncAgent.exe
         run: |
-          pyinstaller --onefile --noconsole --hidden-import engineio.async_drivers.threading --hidden-import socketio --name LabSyncAgent --distpath dist-win agent/lab_agent.py
+          pyinstaller --onefile --noconsole --icon=installer/labsync.ico --hidden-import engineio.async_drivers.threading --hidden-import socketio --name LabSyncAgent --distpath dist-win agent/lab_agent.py
 
       - name: Build standalone LabSyncServerLauncher.exe & LabSyncClientApp.exe
         run: |
-          pyinstaller --onefile --noconsole --name LabSyncServerLauncher --distpath dist-win installer/server_launcher.py
-          pyinstaller --onefile --noconsole --name LabSyncClientApp --distpath dist-win installer/client_app_launcher.py
+          pyinstaller --onefile --noconsole --icon=installer/labsync.ico --name LabSyncServerLauncher --distpath dist-win installer/server_launcher.py
+          pyinstaller --onefile --noconsole --icon=installer/labsync.ico --name LabSyncClientApp --distpath dist-win installer/client_app_launcher.py
 
       - name: Compile All-in-One Windows Installer (Inno Setup)
         shell: pwsh
@@ -118,7 +118,19 @@ jobs:
 
       - name: Build LabSync LAN.app bundle
         run: |
-          pyinstaller --windowed --onedir --name "LabSync LAN" --distpath dist-mac installer/server_launcher.py
+          mkdir -p installer/labsync.iconset
+          sips -z 16 16     public/icon-512.png --out installer/labsync.iconset/icon_16x16.png
+          sips -z 32 32     public/icon-512.png --out installer/labsync.iconset/icon_16x16@2x.png
+          sips -z 32 32     public/icon-512.png --out installer/labsync.iconset/icon_32x32.png
+          sips -z 64 64     public/icon-512.png --out installer/labsync.iconset/icon_32x32@2x.png
+          sips -z 128 128   public/icon-512.png --out installer/labsync.iconset/icon_128x128.png
+          sips -z 256 256   public/icon-512.png --out installer/labsync.iconset/icon_128x128@2x.png
+          sips -z 256 256   public/icon-512.png --out installer/labsync.iconset/icon_256x256.png
+          sips -z 512 512   public/icon-512.png --out installer/labsync.iconset/icon_256x256@2x.png
+          sips -z 512 512   public/icon-512.png --out installer/labsync.iconset/icon_512x512.png
+          cp public/icon-512.png installer/labsync.iconset/icon_512x512@2x.png
+          iconutil -c icns installer/labsync.iconset -o installer/labsync.icns
+          pyinstaller --windowed --onedir --icon=installer/labsync.icns --name "LabSync LAN" --distpath dist-mac installer/server_launcher.py
           cp dist-mac/LabSyncServer "dist-mac/LabSync LAN.app/Contents/MacOS/LabSyncServer"
           chmod +x "dist-mac/LabSync LAN.app/Contents/MacOS/LabSyncServer"
           codesign --force --deep --sign - "dist-mac/LabSync LAN.app"

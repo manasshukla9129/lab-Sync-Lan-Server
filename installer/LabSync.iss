@@ -22,6 +22,8 @@ DefaultGroupName=LabSync LAN
 DisableProgramGroupPage=yes
 OutputDir=..\dist-installer
 OutputBaseFilename=LabSync-Setup-Windows
+SetupIconFile=labsync.ico
+UninstallDisplayIcon={app}\LabSyncClientApp.exe
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -39,13 +41,14 @@ Source: "..\dist-win\LabSyncAgent.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist-win\LabSyncClientApp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist-win\LabSyncServer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist-win\LabSyncServerLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "labsync.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\LabSync LAN\LabSync App"; Filename: "{app}\LabSyncClientApp.exe"
-Name: "{autoprograms}\LabSync LAN\LabSync Server"; Filename: "{app}\LabSyncServerLauncher.exe"
-Name: "{autodesktop}\LabSync App"; Filename: "{app}\LabSyncClientApp.exe"; Tasks: desktopicon
-Name: "{autodesktop}\LabSync Server"; Filename: "{app}\LabSyncServerLauncher.exe"; Tasks: desktopicon
-Name: "{commonstartup}\LabSync Agent"; Filename: "{app}\LabSyncAgent.exe"
+Name: "{autoprograms}\LabSync LAN\LabSync App"; Filename: "{app}\LabSyncClientApp.exe"; IconFilename: "{app}\labsync.ico"
+Name: "{autoprograms}\LabSync LAN\LabSync Server"; Filename: "{app}\LabSyncServerLauncher.exe"; IconFilename: "{app}\labsync.ico"
+Name: "{autodesktop}\LabSync App"; Filename: "{app}\LabSyncClientApp.exe"; IconFilename: "{app}\labsync.ico"; Tasks: desktopicon
+Name: "{autodesktop}\LabSync Server"; Filename: "{app}\LabSyncServerLauncher.exe"; IconFilename: "{app}\labsync.ico"; Tasks: desktopicon
+Name: "{commonstartup}\LabSync Agent"; Filename: "{app}\LabSyncAgent.exe"; IconFilename: "{app}\labsync.ico"
 
 [Run]
 ; Ensure Windows Wi-Fi AutoConfig service starts automatically on every boot

@@ -6,9 +6,6 @@ const {
   verifyAgentSecret,
 } = require('./auth');
 
-function generateTvPin() {
-  return String(crypto.randomInt(100000, 1000000));
-}
 
 function setupSockets(io, settingsRef) {
   // Connected browser clients: socketId -> { id, name, deviceType, isAdmin, ip }
@@ -17,8 +14,6 @@ function setupSockets(io, settingsRef) {
   // Active WebRTC screen broadcasters: socketId -> { socketId, broadcasterName, isAdmin, startedAt }
   const activeBroadcasters = new Map();
 
-  // Connected Smart TV / Projector displays: tvSocketId -> { tvId, name, pin, ip, busyBySocketId, busyByName, pendingRequest }
-  const tvDisplays = new Map();
 
   // Session-only approved 1-to-1 chat & help pairs: Set of 'idA|idB' (sorted)
   const approvedChatPairs = new Set();
@@ -64,35 +59,6 @@ function setupSockets(io, settingsRef) {
     }));
   }
 
-  function getPublicTvsList() {
-    return Array.from(tvDisplays.values()).map((tv) => ({
-      tvId: tv.tvId,
-      name: tv.name,
-      ip: tv.ip,
-      busy: Boolean(tv.busyBySocketId),
-      busyByName: tv.busyByName || null,
-      busyBySocketId: tv.busyBySocketId || null,
-      hasPendingRequest: Boolean(tv.pendingRequest),
-    }));
-  }
-
-  function broadcastTvsState() {
-    io.emit('tv:list', getPublicTvsList());
-  }
-
-  function releaseTvSession(tv, reason = 'ended') {
-    if (!tv) return;
-    const prevPresenter = tv.busyBySocketId;
-    tv.busyBySocketId = null;
-    tv.busyByName = null;
-    tv.pendingRequest = null;
-    tv.pin = generateTvPin();
-    io.to(tv.tvId).emit('tv:cast_ended', { pin: tv.pin, reason });
-    if (prevPresenter) {
-      io.to(prevPresenter).emit('tv:cast_stopped', { tvId: tv.tvId, reason });
-    }
-    broadcastTvsState();
-  }
 
   function cleanIp(raw) {
     return String(raw || '').replace(/^::ffff:/, '') || 'LAN';
@@ -128,7 +94,6 @@ function setupSockets(io, settingsRef) {
       count: allDevices.length,
       clients: allDevices,
       broadcasters: Array.from(activeBroadcasters.values()),
-      tvs: getPublicTvsList(),
     });
   }
 
@@ -275,138 +240,7 @@ function setupSockets(io, settingsRef) {
       io.to(targetId).emit('screen:ice_candidate', { fromId: socket.id, candidate });
     });
 
-    // ----- Smart TV / Projector Display Casting (PIN + Permission + Single Presenter Lock) -----
-    socket.on('tv:register', ({ name } = {}, cb) => {
-      browserClients.delete(socket.id);
-      const tvRecord = {
-        tvId: socket.id,
-        name: String(name || 'Classroom TV').trim().slice(0, 40) || 'Classroom TV',
-        pin: generateTvPin(),
-        ip: cleanIp(socket.handshake.address),
-        busyBySocketId: null,
-        busyByName: null,
-        pendingRequest: null,
-      };
-      tvDisplays.set(socket.id, tvRecord);
-      broadcastClientsState();
-      broadcastTvsState();
-      if (cb) cb({ ok: true, tvId: tvRecord.tvId, name: tvRecord.name, pin: tvRecord.pin });
-    });
 
-    socket.on('tv:rename', ({ name } = {}) => {
-      const tv = tvDisplays.get(socket.id);
-      if (!tv || !name) return;
-      tv.name = String(name).trim().slice(0, 40) || tv.name;
-      broadcastTvsState();
-    });
-
-    socket.on('tv:request_cast', ({ tvId, pin, senderName } = {}, cb) => {
-      const tv = tvDisplays.get(tvId);
-      if (!tv) {
-        if (cb) cb({ ok: false, error: 'TV is no longer online.' });
-        return;
-      }
-      if (tv.busyBySocketId) {
-        if (cb) {
-          cb({
-            ok: false,
-            error: `TV is already in use by ${tv.busyByName}. Only one presenter can cast at a time.`,
-          });
-        }
-        return;
-      }
-      if (tv.pendingRequest && tv.pendingRequest.requesterSocketId !== socket.id) {
-        if (cb) cb({ ok: false, error: 'Another cast request is currently awaiting approval on this TV.' });
-        return;
-      }
-
-      const client = browserClients.get(socket.id);
-      const requesterName = String(senderName || client?.name || 'LAN Device').trim().slice(0, 40);
-
-      // Admin (Teacher) can cast directly when TV is free
-      if (isAdmin) {
-        tv.busyBySocketId = socket.id;
-        tv.busyByName = requesterName;
-        tv.pendingRequest = null;
-        io.to(tv.tvId).emit('tv:cast_starting', { presenterId: socket.id, presenterName: requesterName });
-        broadcastTvsState();
-        if (cb) cb({ ok: true, approved: true, tvId: tv.tvId, tvName: tv.name });
-        return;
-      }
-
-      // Students must enter the 6-digit PIN visible on the TV screen AND get approval
-      if (String(pin || '').replace(/\s+/g, '') !== tv.pin) {
-        if (cb) cb({ ok: false, error: 'Incorrect 6-digit TV PIN. Check the PIN shown on the TV screen.' });
-        return;
-      }
-
-      const requestId = crypto.randomUUID();
-      tv.pendingRequest = { requestId, requesterSocketId: socket.id, requesterName };
-      const reqPayload = {
-        tvId: tv.tvId,
-        tvName: tv.name,
-        requestId,
-        requesterName,
-      };
-      io.to(tv.tvId).emit('tv:permission_request', reqPayload);
-      io.to('admins').emit('tv:permission_request', reqPayload);
-      broadcastTvsState();
-      if (cb) cb({ ok: true, approved: false, waiting: true, requestId });
-    });
-
-    socket.on('tv:respond_permission', ({ tvId, requestId, allow } = {}) => {
-      const tv = tvDisplays.get(tvId);
-      if (!tv || !tv.pendingRequest || tv.pendingRequest.requestId !== requestId) return;
-      if (socket.id !== tv.tvId && !isAdmin) return;
-
-      const pending = tv.pendingRequest;
-      tv.pendingRequest = null;
-
-      io.to(tv.tvId).emit('tv:permission_resolved', { requestId });
-      io.to('admins').emit('tv:permission_resolved', { requestId });
-
-      if (!allow) {
-        io.to(pending.requesterSocketId).emit('tv:cast_denied', { tvId: tv.tvId, tvName: tv.name });
-        broadcastTvsState();
-        return;
-      }
-
-      tv.busyBySocketId = pending.requesterSocketId;
-      tv.busyByName = pending.requesterName;
-      io.to(tv.tvId).emit('tv:cast_starting', {
-        presenterId: pending.requesterSocketId,
-        presenterName: pending.requesterName,
-      });
-      io.to(pending.requesterSocketId).emit('tv:cast_approved', {
-        tvId: tv.tvId,
-        tvName: tv.name,
-      });
-      broadcastTvsState();
-    });
-
-    socket.on('tv:stop_cast', ({ tvId } = {}) => {
-      const tv = tvDisplays.get(tvId || socket.id);
-      if (!tv) return;
-      if (socket.id !== tv.tvId && socket.id !== tv.busyBySocketId && !isAdmin) return;
-      releaseTvSession(tv, isAdmin && socket.id !== tv.busyBySocketId ? 'stopped_by_admin' : 'stopped');
-    });
-
-    socket.on('tv:offer', ({ tvId, sdp } = {}) => {
-      const tv = tvDisplays.get(tvId);
-      if (!tv || tv.busyBySocketId !== socket.id || !sdp) return;
-      io.to(tv.tvId).emit('tv:offer', { presenterId: socket.id, sdp });
-    });
-
-    socket.on('tv:answer', ({ presenterId, sdp } = {}) => {
-      const tv = tvDisplays.get(socket.id);
-      if (!tv || tv.busyBySocketId !== presenterId || !sdp) return;
-      io.to(presenterId).emit('tv:answer', { tvId: socket.id, sdp });
-    });
-
-    socket.on('tv:ice_candidate', ({ targetId, candidate } = {}) => {
-      if (!targetId || !candidate) return;
-      io.to(targetId).emit('tv:ice_candidate', { fromId: socket.id, candidate });
-    });
 
     // ----- Admin-Only Lab PC Control Commands -----
     socket.on('lab:request_stream', ({ agentId } = {}) => {
@@ -487,25 +321,7 @@ function setupSockets(io, settingsRef) {
 
     socket.on('disconnect', () => {
       browserClients.delete(socket.id);
-      if (tvDisplays.has(socket.id)) {
-        const tv = tvDisplays.get(socket.id);
-        if (tv.busyBySocketId) {
-          io.to(tv.busyBySocketId).emit('tv:cast_stopped', { tvId: tv.tvId, reason: 'tv_offline' });
-        }
-        tvDisplays.delete(socket.id);
-        broadcastTvsState();
-      }
-      for (const tv of tvDisplays.values()) {
-        if (tv.busyBySocketId === socket.id) {
-          releaseTvSession(tv, 'presenter_disconnected');
-        } else if (tv.pendingRequest && tv.pendingRequest.requesterSocketId === socket.id) {
-          const reqId = tv.pendingRequest.requestId;
-          tv.pendingRequest = null;
-          io.to(tv.tvId).emit('tv:permission_resolved', { requestId: reqId });
-          io.to('admins').emit('tv:permission_resolved', { requestId: reqId });
-          broadcastTvsState();
-        }
-      }
+
       if (activeBroadcasters.delete(socket.id)) {
         io.emit('screen:broadcast_ended', { broadcasterId: socket.id });
         io.emit('screen:broadcasters', Array.from(activeBroadcasters.values()));
@@ -621,7 +437,6 @@ function setupSockets(io, settingsRef) {
       browserCount: browserClients.size,
       agentCount: labAgents.size,
       broadcasterCount: activeBroadcasters.size,
-      tvCount: tvDisplays.size,
     }),
   };
 }

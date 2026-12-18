@@ -9,6 +9,8 @@
   <meta name="apple-mobile-web-app-title" content="LabSync LAN" />
   <title>LabSync LAN — Local Screen Share &amp; File Hub</title>
   <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <link rel="stylesheet" href="/styles.css" />
@@ -242,26 +244,6 @@
         <strong>Screen Share over LAN requires HTTPS:</strong> File Share &amp; Text work smoothly on HTTP, and to broadcast your screen from another PC over LAN, <a id="https-switch-link" href="#" style="color:#93c5fd;text-decoration:underline;font-weight:600;">switch to HTTPS mode</a> (or share from <code>http://localhost:3000</code> on the host laptop).
       </div>
 
-      <!-- Connected Smart TVs / Classroom Displays -->
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title-group">
-            <h3>Connected Smart TVs / Displays</h3>
-            <span class="badge badge-accent" id="tv-count-pill">0 online</span>
-          </div>
-          <a class="btn btn-outline btn-sm" href="/tv.html" target="_blank">Open TV Display Mode</a>
-        </div>
-        <div id="tv-permission-banner" class="alert alert-warn hidden" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-          <span id="tv-perm-text"></span>
-          <div class="btn-group">
-            <button class="btn btn-success btn-sm" id="btn-admin-tv-allow">Allow Cast</button>
-            <button class="btn btn-danger btn-sm" id="btn-admin-tv-deny">Deny</button>
-          </div>
-        </div>
-        <div id="tv-displays-list" class="broadcaster-grid">
-          <p class="empty-state">No Smart TV connected yet. Open <code>/tv.html</code> on your Smart TV browser to appear here.</p>
-        </div>
-      </div>
 
       <div class="card">
         <div class="card-header">
@@ -378,27 +360,6 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: TV CAST PIN REQUEST ==================== -->
-  <div id="modal-tv-pin" class="modal hidden">
-    <div class="modal-backdrop" data-close="modal-tv-pin"></div>
-    <div class="modal-box modal-sm">
-      <div class="modal-header">
-        <h3 id="tv-pin-modal-title">Cast to Smart TV</h3>
-        <button class="icon-btn" data-close="modal-tv-pin">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="muted small">Enter the 6-digit Security PIN shown on the TV screen. Teacher or TV approval is required before your screen appears.</p>
-        <form id="tv-pin-form" class="auth-form">
-          <label>
-            <span>6-Digit TV Security PIN</span>
-            <input type="text" id="tv-pin-input" class="input" inputmode="numeric" maxlength="7" required placeholder="e.g. 482915" autocomplete="off" />
-          </label>
-          <p class="error-text hidden" id="tv-pin-error"></p>
-          <button type="submit" class="btn btn-primary" id="tv-pin-submit-btn">Request Permission to Cast</button>
-        </form>
-      </div>
-    </div>
-  </div>
 
   <!-- ==================== MODAL: ON-DEMAND FILE PREVIEW ==================== -->
   <div id="modal-preview" class="modal hidden">
@@ -567,7 +528,7 @@
     </div>
   </div>
 
-  <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/socket.io.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -52,7 +52,7 @@ const settings = Object.assign(
     instituteName: 'LabSync LAN',
     creatorName: 'Manas Shukla',
     allowStudentUploads: true,
-    allowStudentScreenShare: false,
+    allowStudentScreenShare: true,
   },
   readJsonSafe(SETTINGS_PATH, {})
 );
@@ -313,6 +313,16 @@ app.get('/api/admin/download-agent', requireAdmin, (_req, res) => {
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', 'attachment; filename="LabSync-Agent.zip"');
   return res.send(zipBuf);
+});
+
+// Localhost-only graceful server shutdown (used by LabSync Server Launcher 'Stop Server' button)
+app.post('/api/server/shutdown', (req, res) => {
+  const remote = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if (remote !== '127.0.0.1' && remote !== '::1') {
+    return res.status(403).json({ error: 'Shutdown allowed only from the server PC itself.' });
+  }
+  res.json({ ok: true });
+  setTimeout(() => cleanupAndExit(), 150);
 });
 
 // File Sharing & Text/Clipboard Routes

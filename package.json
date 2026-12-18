@@ -31,7 +31,8 @@
   "pkg": {
     "assets": [
       "public/**/*",
-      "agent/**/*"
+      "agent/**/*",
+      "node_modules/socket.io/client-dist/**/*"
     ]
   },
   "engines": {
