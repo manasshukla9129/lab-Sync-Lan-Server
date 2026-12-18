@@ -50,6 +50,10 @@
     tvCastStream: null,
     tvCastPeer: null,
     adminPendingTvReq: null,
+    activeChatTargetId: 'ALL',
+    approvedChatPeers: new Set(),
+    pendingIncomingChatReq: null,
+    pendingOutgoingChatPeers: new Set(),
   };
 
   let socket = null;
@@ -320,6 +324,7 @@
 
       list.appendChild(chip);
     }
+    if (typeof renderWaContacts === 'function') renderWaContacts();
   }
 
   // =========================================================
@@ -380,6 +385,8 @@
     }
     updateScreenShareControls();
     renderFiles();
+    if (typeof renderWaContacts === 'function') renderWaContacts();
+    if (typeof selectWaChat === 'function') selectWaChat(state.activeChatTargetId);
   }
 
   $('btn-admin-logout').addEventListener('click', async () => {
@@ -788,11 +795,12 @@
   // =========================================================
   const RTC_CONFIG = { iceServers: [] };
 
-  async function startScreenShare() {
+  async function startScreenShare(helpTargetDeviceId = null) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
       toast('Screen sharing is not supported in this browser (or requires HTTPS).');
       return;
     }
+    const targetPeerId = typeof helpTargetDeviceId === 'string' && helpTargetDeviceId !== 'ALL' ? helpTargetDeviceId : null;
 
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -801,18 +809,19 @@
       });
 
       state.localStream = stream;
-      const label =
+      const baseLabel =
         $('sender-name-input').value.trim() ||
         (state.isAdmin ? `${state.adminUsername} (Host Screen)` : 'LAN Screen Share');
+      const label = targetPeerId ? `${baseLabel} (Help Screen)` : baseLabel;
 
-      socket.emit('screen:start_broadcast', { label }, (ack) => {
+      socket.emit('screen:start_broadcast', { label, helpTargetDeviceId: targetPeerId }, (ack) => {
         if (!ack?.ok) {
           toast(ack?.error || 'Screen sharing not permitted');
           stopScreenShare();
           return;
         }
         updateScreenShareControls();
-        toast('Screen broadcast started! Anyone on LAN can now watch.');
+        toast(targetPeerId ? 'Help screen sharing started! Your chat partner can watch in Screen Share tab.' : 'Screen broadcast started! Anyone on LAN can now watch.');
       });
 
       stream.getVideoTracks()[0].addEventListener('ended', () => stopScreenShare());
@@ -1467,8 +1476,45 @@
     socket.on('messages:updated', () => loadMessages());
 
     socket.on('messages:direct_received', ({ from, preview }) => {
-      toast(`New text from ${from}: "${preview}"`);
+      toast(`New message from ${from}: "${preview}"`);
       loadMessages();
+    });
+
+    socket.on('chat:approved_peers', (peers) => {
+      state.approvedChatPeers = new Set(Array.isArray(peers) ? peers : []);
+      for (const pid of state.approvedChatPeers) { state.pendingOutgoingChatPeers.delete(pid); }
+      renderWaContacts();
+      selectWaChat(state.activeChatTargetId);
+    });
+
+    socket.on('chat:request_received', (req) => {
+      if (!req || !req.fromDeviceId) return;
+      state.pendingIncomingChatReq = req;
+      const banner = $('chat-request-banner');
+      const txt = $('chat-req-text');
+      if (txt) txt.textContent = `${req.fromName} wants to chat & share screen for help in this session.`;
+      if (banner) banner.classList.remove('hidden');
+      toast(`Chat & Help request from ${req.fromName}`);
+    });
+
+    socket.on('chat:request_accepted', ({ peerDeviceId, peerName }) => {
+      state.approvedChatPeers.add(peerDeviceId);
+      state.pendingOutgoingChatPeers.delete(peerDeviceId);
+      toast(`${peerName} accepted your chat & help request!`);
+      renderWaContacts();
+      selectWaChat(state.activeChatTargetId);
+    });
+
+    socket.on('chat:request_declined', ({ peerDeviceId, peerName }) => {
+      state.pendingOutgoingChatPeers.delete(peerDeviceId);
+      toast(`${peerName} declined your chat request.`);
+      selectWaChat(state.activeChatTargetId);
+    });
+
+    socket.on('admin:notification', ({ kind, title, body, targetDeviceId }) => {
+      if (targetDeviceId && targetDeviceId !== 'ALL' && targetDeviceId !== state.myDeviceId) return;
+      toast(`${title}: ${body}`);
+      showBrowserAdminNotification(title, body, kind);
     });
 
     socket.on('settings:updated', (s) => {
@@ -1566,7 +1612,35 @@
   }
 
   // =========================================================
-  // TEXT & CLIPBOARD SHARE
+  // BROWSER NOTIFICATIONS FOR ADMIN MESSAGES & FILES
+  // =========================================================
+  let notifAsked = false;
+  function requestNotificationPermissionOnce() {
+    if (notifAsked || !('Notification' in window)) return;
+    notifAsked = true;
+    if (Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+  }
+  document.addEventListener('click', requestNotificationPermissionOnce, { once: true });
+
+  function showBrowserAdminNotification(title, body, kind) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+      const n = new Notification(title || 'LabSync Admin', {
+        body: body || 'Open LabSync LAN to view.',
+        icon: '/icon-192.png',
+      });
+      n.onclick = () => {
+        window.focus();
+        switchTab(kind === 'file' ? 'files' : 'text');
+        n.close();
+      };
+    } catch {}
+  }
+
+  // =========================================================
+  // WHATSAPP-STYLE LAN CHAT, APPROVAL & HELP SCREEN SHARE
   // =========================================================
   async function copyToClipboard(text) {
     try {
@@ -1589,6 +1663,121 @@
     return ok;
   }
 
+  function getInitials(name) {
+    const parts = String(name || 'U').trim().split(/\s+/);
+    return (parts[0][0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
+  }
+
+  function renderWaContacts() {
+    const list = $('wa-contacts-list');
+    if (!list) return;
+    const clients = (state.connectedClients || []).filter((c) => c.deviceId !== state.myDeviceId);
+    const countEl = $('wa-online-count');
+    if (countEl) countEl.textContent = `${(state.connectedClients || []).length} online`;
+
+    if (state.activeChatTargetId !== 'ALL' && !clients.some((c) => c.deviceId === state.activeChatTargetId)) {
+      state.activeChatTargetId = 'ALL';
+    }
+
+    list.innerHTML = '';
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = `wa-contact${state.activeChatTargetId === 'ALL' ? ' active' : ''}`;
+    allBtn.innerHTML = `
+      <span class="wa-avatar">ALL</span>
+      <span class="wa-contact-meta">
+        <span class="wa-contact-name">All Devices (Broadcast)</span>
+        <span class="wa-contact-sub">Everyone on Wi-Fi / LAN</span>
+      </span>`;
+    allBtn.onclick = () => selectWaChat('ALL');
+    list.appendChild(allBtn);
+
+    for (const c of clients) {
+      const approved = state.isAdmin || state.approvedChatPeers.has(c.deviceId);
+      const pending = state.pendingOutgoingChatPeers.has(c.deviceId);
+      const statusLabel = state.isAdmin
+        ? 'Direct (Admin)'
+        : approved
+          ? 'Approved · Chat & Help'
+          : pending
+            ? 'Request sent...'
+            : 'Approval needed';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `wa-contact${state.activeChatTargetId === c.deviceId ? ' active' : ''}`;
+
+      const av = document.createElement('span');
+      av.className = 'wa-avatar';
+      av.textContent = getInitials(c.name);
+
+      const meta = document.createElement('span');
+      meta.className = 'wa-contact-meta';
+      const nm = document.createElement('span');
+      nm.className = 'wa-contact-name';
+      nm.textContent = c.name;
+      const sub = document.createElement('span');
+      sub.className = 'wa-contact-sub';
+      sub.textContent = `${getDeviceTypeLabel(c)} · ${statusLabel}`;
+      meta.append(nm, sub);
+
+      btn.append(av, meta);
+      btn.onclick = () => selectWaChat(c.deviceId);
+      list.appendChild(btn);
+    }
+  }
+
+  function selectWaChat(deviceId) {
+    state.activeChatTargetId = deviceId || 'ALL';
+    const textSelect = $('text-recipient-select');
+    if (textSelect) textSelect.value = state.activeChatTargetId;
+
+    const isAll = state.activeChatTargetId === 'ALL';
+    const peer = !isAll ? state.connectedClients.find((c) => c.deviceId === state.activeChatTargetId) : null;
+
+    const titleEl = $('wa-active-title');
+    const subEl = $('wa-active-sub');
+    const gateEl = $('wa-approval-gate');
+    const listEl = $('messages-list');
+    const composerEl = $('wa-composer');
+    const helpBtn = $('btn-wa-help-share');
+    const reqBtn = $('btn-send-chat-request');
+
+    if (isAll) {
+      if (titleEl) titleEl.textContent = 'All Devices (Broadcast)';
+      if (subEl) subEl.textContent = 'Everyone on this Wi-Fi / LAN';
+      if (gateEl) gateEl.classList.add('hidden');
+      if (listEl) listEl.classList.remove('hidden');
+      if (composerEl) composerEl.classList.remove('hidden');
+      if (helpBtn) helpBtn.classList.add('hidden');
+    } else {
+      const peerName = peer?.name || 'Device';
+      const isApproved = state.isAdmin || state.approvedChatPeers.has(state.activeChatTargetId);
+      const isPending = state.pendingOutgoingChatPeers.has(state.activeChatTargetId);
+
+      if (titleEl) titleEl.textContent = peerName;
+      if (subEl) {
+        subEl.textContent = isApproved
+          ? `${getDeviceTypeLabel(peer || {})} · Approved for this session`
+          : `${getDeviceTypeLabel(peer || {})} · Request approval to chat`;
+      }
+      if (gateEl) gateEl.classList.toggle('hidden', isApproved);
+      if (listEl) listEl.classList.toggle('hidden', !isApproved);
+      if (composerEl) composerEl.classList.toggle('hidden', !isApproved);
+      if (helpBtn) helpBtn.classList.toggle('hidden', !isApproved);
+      if (reqBtn) {
+        reqBtn.disabled = isPending;
+        reqBtn.textContent = isPending ? 'Waiting for Acceptance...' : 'Send Chat & Help Request';
+      }
+      const gateTitle = $('wa-gate-title');
+      if (gateTitle) gateTitle.textContent = `Request Permission to Chat with ${peerName}`;
+    }
+
+    renderWaContacts();
+    renderMessages();
+  }
+
   async function loadMessages() {
     const res = await fetch(`/api/messages?deviceId=${encodeURIComponent(state.myDeviceId)}`);
     const data = await res.json();
@@ -1599,62 +1788,65 @@
   function renderMessages() {
     const list = $('messages-list');
     if (!list) return;
-    if (!state.messages.length) {
-      list.innerHTML = '<p class="empty-state">No text messages shared yet.</p>';
+    const activeId = state.activeChatTargetId || 'ALL';
+    const filtered = state.messages.filter((m) => {
+      const t = m.targetDeviceId || 'ALL';
+      if (activeId === 'ALL') return t === 'ALL';
+      return (
+        (m.senderDeviceId === state.myDeviceId && t === activeId) ||
+        (m.senderDeviceId === activeId && t === state.myDeviceId)
+      );
+    });
+
+    if (!filtered.length) {
+      list.innerHTML = '<p class="empty-state">No messages in this chat yet. Say hello or paste a snippet below.</p>';
       return;
     }
+
+    const ordered = [...filtered].reverse();
     list.innerHTML = '';
-    for (const m of state.messages) {
-      const card = document.createElement('div');
-      card.className = 'message-card';
+    for (const m of ordered) {
+      const isMe = m.senderDeviceId && m.senderDeviceId === state.myDeviceId;
+      const row = document.createElement('div');
+      row.className = `wa-bubble-row ${isMe ? 'me' : 'other'}`;
 
-      const header = document.createElement('div');
-      header.className = 'message-header';
+      const bubble = document.createElement('div');
+      bubble.className = 'wa-bubble';
 
-      const metaLeft = document.createElement('div');
-      metaLeft.style.display = 'flex';
-      metaLeft.style.alignItems = 'center';
-      metaLeft.style.gap = '8px';
-      metaLeft.style.flexWrap = 'wrap';
-
-      const fromEl = document.createElement('strong');
-      fromEl.textContent = m.senderName;
-      const timeEl = document.createElement('span');
-      timeEl.className = 'muted small';
-      timeEl.textContent = formatTime(m.createdAt);
-      metaLeft.append(fromEl, timeEl);
-
-      if (m.targetDeviceId && m.targetDeviceId !== 'ALL') {
-        const badge = document.createElement('span');
-        badge.className = 'badge badge-direct';
-        badge.textContent =
-          m.targetDeviceId === state.myDeviceId
-            ? 'Direct for You'
-            : `For: ${m.targetDeviceName || 'Selected Device'}`;
-        metaLeft.appendChild(badge);
-      } else {
-        const badge = document.createElement('span');
-        badge.className = 'badge';
-        badge.textContent = 'All Devices';
-        metaLeft.appendChild(badge);
+      if (!isMe) {
+        const senderEl = document.createElement('div');
+        senderEl.className = 'wa-bubble-sender';
+        senderEl.textContent = m.senderName;
+        bubble.appendChild(senderEl);
       }
 
-      const actions = document.createElement('div');
-      actions.className = 'btn-group';
+      const body = document.createElement('pre');
+      body.className = 'wa-bubble-text';
+      body.textContent = m.text;
+      bubble.appendChild(body);
+
+      const foot = document.createElement('div');
+      foot.className = 'wa-bubble-foot';
+
+      const timeEl = document.createElement('span');
+      timeEl.textContent = formatTime(m.createdAt);
+      foot.appendChild(timeEl);
 
       const copyBtn = document.createElement('button');
-      copyBtn.className = 'btn btn-primary btn-sm';
+      copyBtn.type = 'button';
+      copyBtn.className = 'wa-mini-btn';
       copyBtn.textContent = 'Copy';
       copyBtn.onclick = async () => {
         const ok = await copyToClipboard(m.text);
         toast(ok ? 'Copied to clipboard!' : 'Copy failed — select text manually');
       };
-      actions.appendChild(copyBtn);
+      foot.appendChild(copyBtn);
 
-      const canDelete = state.isAdmin || (m.senderDeviceId && m.senderDeviceId === state.myDeviceId);
+      const canDelete = state.isAdmin || isMe;
       if (canDelete) {
         const delBtn = document.createElement('button');
-        delBtn.className = 'btn btn-danger-soft btn-sm';
+        delBtn.type = 'button';
+        delBtn.className = 'wa-mini-btn';
         delBtn.textContent = 'Delete';
         delBtn.title = 'Delete for everyone';
         delBtn.onclick = async () => {
@@ -1664,12 +1856,12 @@
           );
           if (!res.ok) toast('Only sender or Admin can delete for everyone');
         };
-        actions.appendChild(delBtn);
+        foot.appendChild(delBtn);
       } else {
         const hideBtn = document.createElement('button');
-        hideBtn.className = 'btn btn-outline btn-sm';
+        hideBtn.type = 'button';
+        hideBtn.className = 'wa-mini-btn';
         hideBtn.textContent = 'Delete for Me';
-        hideBtn.title = 'Remove this message from your device';
         hideBtn.onclick = async () => {
           const res = await fetch(`/api/messages/${encodeURIComponent(m.id)}/hide`, {
             method: 'POST',
@@ -1682,18 +1874,14 @@
             toast('Message removed from your screen');
           }
         };
-        actions.appendChild(hideBtn);
+        foot.appendChild(hideBtn);
       }
 
-      header.append(metaLeft, actions);
-
-      const body = document.createElement('pre');
-      body.className = 'message-text';
-      body.textContent = m.text;
-
-      card.append(header, body);
-      list.appendChild(card);
+      bubble.appendChild(foot);
+      row.appendChild(bubble);
+      list.appendChild(row);
     }
+    list.scrollTop = list.scrollHeight;
   }
 
   async function sendTextMessage() {
@@ -1701,7 +1889,7 @@
     const text = input.value.trim();
     if (!text) return toast('Enter or paste some text first');
 
-    const targetId = $('text-recipient-select')?.value || 'ALL';
+    const targetId = state.activeChatTargetId || 'ALL';
     const targetObj = state.connectedClients.find((c) => c.deviceId === targetId);
     const sender = $('sender-name-input').value.trim() || state.myDeviceName;
 
@@ -1719,16 +1907,56 @@
 
     if (res.ok) {
       input.value = '';
-      toast(targetId === 'ALL' ? 'Text shared with All Devices' : `Text sent to ${targetObj?.name || 'device'}`);
     } else {
       const err = await res.json().catch(() => ({}));
-      toast(err.error || 'Failed to send text');
+      toast(err.error || 'Failed to send message');
     }
   }
 
+  $('btn-send-chat-request')?.addEventListener('click', () => {
+    const targetId = state.activeChatTargetId;
+    if (!targetId || targetId === 'ALL') return;
+    socket?.emit('chat:request', { targetDeviceId: targetId }, (ack) => {
+      if (!ack?.ok) return toast(ack?.error || 'Could not send request');
+      if (ack.approved) {
+        state.approvedChatPeers.add(targetId);
+      } else {
+        state.pendingOutgoingChatPeers.add(targetId);
+        toast('Chat & Help request sent! Waiting for acceptance.');
+      }
+      selectWaChat(targetId);
+    });
+  });
+
+  $('btn-accept-chat-req')?.addEventListener('click', () => {
+    const req = state.pendingIncomingChatReq;
+    if (!req) return;
+    socket?.emit('chat:respond', { fromDeviceId: req.fromDeviceId, accept: true });
+    state.approvedChatPeers.add(req.fromDeviceId);
+    state.pendingIncomingChatReq = null;
+    $('chat-request-banner')?.classList.add('hidden');
+    toast(`Accepted chat & help session with ${req.fromName}`);
+    selectWaChat(req.fromDeviceId);
+  });
+
+  $('btn-decline-chat-req')?.addEventListener('click', () => {
+    const req = state.pendingIncomingChatReq;
+    if (!req) return;
+    socket?.emit('chat:respond', { fromDeviceId: req.fromDeviceId, accept: false });
+    state.pendingIncomingChatReq = null;
+    $('chat-request-banner')?.classList.add('hidden');
+    toast(`Declined chat request from ${req.fromName}`);
+  });
+
+  $('btn-wa-help-share')?.addEventListener('click', () => {
+    if (state.activeChatTargetId && state.activeChatTargetId !== 'ALL') {
+      startScreenShare(state.activeChatTargetId);
+    }
+  });
+
   $('btn-send-text')?.addEventListener('click', sendTextMessage);
   $('text-share-input')?.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendTextMessage();
     }

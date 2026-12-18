@@ -20,6 +20,29 @@ function setupSockets(io, settingsRef) {
   // Connected Smart TV / Projector displays: tvSocketId -> { tvId, name, pin, ip, busyBySocketId, busyByName, pendingRequest }
   const tvDisplays = new Map();
 
+  // Session-only approved 1-to-1 chat & help pairs: Set of 'idA|idB' (sorted)
+  const approvedChatPairs = new Set();
+  const pendingChatRequests = new Map();
+
+  function makePairKey(a, b) {
+    return [String(a || '').trim(), String(b || '').trim()].sort().join('|');
+  }
+
+  function isChatApproved(a, b) {
+    if (!a || !b || a === b) return true;
+    return approvedChatPairs.has(makePairKey(a, b));
+  }
+
+  function getApprovedPeersFor(deviceId) {
+    const peers = [];
+    for (const key of approvedChatPairs) {
+      const [a, b] = key.split('|');
+      if (a === deviceId) peers.push(b);
+      else if (b === deviceId) peers.push(a);
+    }
+    return peers;
+  }
+
   // Connected Lab PC Agents: agentId -> { agentId, socketId, hostname, os, ip, resolution, locked, appPolicy, lastThumbnail, connectedAt, violations }
   const labAgents = new Map();
 
@@ -144,6 +167,7 @@ function setupSockets(io, settingsRef) {
           if (existing.deviceId) socket.leave(`device:${existing.deviceId}`);
           existing.deviceId = cleanId;
           socket.join(`device:${cleanId}`);
+          socket.emit('chat:approved_peers', getApprovedPeersFor(cleanId));
         }
       }
       if (name && typeof name === 'string') {
@@ -155,12 +179,61 @@ function setupSockets(io, settingsRef) {
       broadcastClientsState();
     });
 
-    // ----- WebRTC Screen Share Signaling (1-to-Many Broadcast) -----
-    socket.on('screen:start_broadcast', ({ label } = {}, cb) => {
+    // ----- Session-Only 1-to-1 Chat & Help Approval Flow -----
+    socket.on('chat:request', ({ targetDeviceId } = {}, cb) => {
+      const existing = browserClients.get(socket.id);
+      if (!existing || !targetDeviceId) {
+        if (cb) cb({ ok: false, error: 'Invalid device.' });
+        return;
+      }
+      const fromId = existing.deviceId;
+      const toId = String(targetDeviceId).trim().slice(0, 64);
+      if (fromId === toId) {
+        if (cb) cb({ ok: false, error: 'Cannot request yourself.' });
+        return;
+      }
+      if (existing.isAdmin || isChatApproved(fromId, toId)) {
+        if (cb) cb({ ok: true, approved: true });
+        return;
+      }
+      const key = makePairKey(fromId, toId);
+      const reqObj = {
+        requestId: crypto.randomUUID(),
+        fromDeviceId: fromId,
+        fromName: existing.name,
+        toDeviceId: toId,
+      };
+      pendingChatRequests.set(key, reqObj);
+      io.to(`device:${toId}`).emit('chat:request_received', reqObj);
+      if (cb) cb({ ok: true, pending: true });
+    });
+
+    socket.on('chat:respond', ({ fromDeviceId, accept } = {}) => {
+      const existing = browserClients.get(socket.id);
+      if (!existing || !fromDeviceId) return;
+      const toId = existing.deviceId;
+      const fromId = String(fromDeviceId).trim().slice(0, 64);
+      const key = makePairKey(fromId, toId);
+      pendingChatRequests.delete(key);
+      if (accept) {
+        approvedChatPairs.add(key);
+        io.to(`device:${fromId}`).emit('chat:approved_peers', getApprovedPeersFor(fromId));
+        io.to(`device:${toId}`).emit('chat:approved_peers', getApprovedPeersFor(toId));
+        io.to(`device:${fromId}`).emit('chat:request_accepted', { peerDeviceId: toId, peerName: existing.name });
+      } else {
+        io.to(`device:${fromId}`).emit('chat:request_declined', { peerDeviceId: toId, peerName: existing.name });
+      }
+    });
+
+    // ----- WebRTC Screen Share Signaling (1-to-Many Broadcast or Approved 1-to-1 Help) -----
+    socket.on('screen:start_broadcast', ({ label, helpTargetDeviceId } = {}, cb) => {
       const existing = browserClients.get(socket.id);
       if (!existing) return;
-      if (!existing.isAdmin && !settingsRef.allowStudentScreenShare) {
-        if (cb) cb({ ok: false, error: 'Only Admin is allowed to share screen right now.' });
+      const isApprovedHelp = Boolean(
+        helpTargetDeviceId && isChatApproved(existing.deviceId, helpTargetDeviceId)
+      );
+      if (!existing.isAdmin && !settingsRef.allowStudentScreenShare && !isApprovedHelp) {
+        if (cb) cb({ ok: false, error: 'Only Admin or approved chat partners can share screen.' });
         return;
       }
 
@@ -525,7 +598,25 @@ function setupSockets(io, settingsRef) {
     });
   });
 
+  function notifyAgents({ title, body, url, targetDeviceId }) {
+    const payload = {
+      title: String(title || 'LabSync LAN — Admin Notice').slice(0, 80),
+      body: String(body || '').slice(0, 220),
+      url: String(url || '').slice(0, 200),
+    };
+    if (targetDeviceId && targetDeviceId !== 'ALL') {
+      const targetAgent = labAgents.get(targetDeviceId);
+      if (targetAgent) {
+        agentNs.to(targetAgent.socketId).emit('cmd:notify', payload);
+      }
+      return;
+    }
+    agentNs.emit('cmd:notify', payload);
+  }
+
   return {
+    isChatApproved,
+    notifyAgents,
     getStats: () => ({
       browserCount: browserClients.size,
       agentCount: labAgents.size,

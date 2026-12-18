@@ -8,7 +8,7 @@ const { getAdminFromRequest } = require('./auth');
 const LEGACY_MESSAGES_PATH = path.join(DATA_DIR, 'messages.json');
 const MAX_MESSAGES = 100;
 
-function createMessagesRouter(io) {
+function createMessagesRouter(io, socketApi) {
   // Ephemeral in-memory session storage: always starts fresh when server restarts
   if (fs.existsSync(LEGACY_MESSAGES_PATH)) {
     try {
@@ -53,7 +53,18 @@ function createMessagesRouter(io) {
     }
 
     const admin = getAdminFromRequest(req);
+    const cleanSenderId = String(senderDeviceId || '').trim().slice(0, 64);
     const targetId = String(targetDeviceId || 'ALL').trim().slice(0, 64) || 'ALL';
+
+    // Enforce session approval for non-Admin 1-to-1 direct messages
+    if (!admin && targetId !== 'ALL' && socketApi && typeof socketApi.isChatApproved === 'function') {
+      if (!socketApi.isChatApproved(cleanSenderId, targetId)) {
+        return res.status(403).json({
+          error: 'Chat request must be accepted by this user first before sending direct messages.',
+        });
+      }
+    }
+
     const targetName =
       targetId === 'ALL'
         ? 'All Devices'
@@ -65,7 +76,8 @@ function createMessagesRouter(io) {
       senderName: sanitizeDisplayName(
         senderName || (admin ? `${admin.sub} (Admin)` : 'LAN Device')
       ).slice(0, 40),
-      senderDeviceId: String(senderDeviceId || '').trim().slice(0, 64),
+      senderDeviceId: cleanSenderId,
+      isAdminSender: Boolean(admin),
       targetDeviceId: targetId,
       targetDeviceName: targetName,
       hiddenFor: [],
@@ -83,7 +95,23 @@ function createMessagesRouter(io) {
       io.to(`device:${targetId}`).emit('messages:direct_received', {
         from: record.senderName,
         preview: cleanText.slice(0, 60),
+        isAdmin: Boolean(admin),
       });
+    }
+    if (admin) {
+      io.emit('admin:notification', {
+        kind: 'message',
+        title: `Admin Message (${record.senderName})`,
+        body: cleanText.slice(0, 140),
+        targetDeviceId: targetId,
+      });
+      if (socketApi && typeof socketApi.notifyAgents === 'function') {
+        socketApi.notifyAgents({
+          title: `Admin Message — ${record.senderName}`,
+          body: cleanText.slice(0, 160),
+          targetDeviceId: targetId,
+        });
+      }
     }
 
     return res.status(201).json({ message: publicRecord });

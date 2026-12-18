@@ -45,9 +45,10 @@ jobs:
         run: |
           pyinstaller --onefile --noconsole --hidden-import engineio.async_drivers.threading --hidden-import socketio --name LabSyncAgent --distpath dist-win agent/lab_agent.py
 
-      - name: Build standalone LabSyncServerLauncher.exe
+      - name: Build standalone LabSyncServerLauncher.exe & LabSyncClientApp.exe
         run: |
           pyinstaller --onefile --noconsole --name LabSyncServerLauncher --distpath dist-win installer/server_launcher.py
+          pyinstaller --onefile --noconsole --name LabSyncClientApp --distpath dist-win installer/client_app_launcher.py
 
       - name: Compile All-in-One Windows Installer (Inno Setup)
         shell: pwsh

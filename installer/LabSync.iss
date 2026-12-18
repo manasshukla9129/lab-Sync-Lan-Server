@@ -1,10 +1,11 @@
 ; LabSync LAN — Single Unified Windows 10/11 Installer (Inno Setup)
-; ONE installer for all PCs:
-;   - Installs Background Lab Agent (auto-starts on Windows login & auto-connects to the active LAN server)
-;   - Installs Desktop 'LabSync Server' Launcher (any PC can become the active Server; blocks duplicate servers automatically)
+; Installs TWO separate, lightweight Desktop apps + Auto-Start Background Agent + Auto Wi-Fi Service:
+;   1) 'LabSync App'    -> Standalone app window for students/users (auto-connects to active LAN server, no browser needed)
+;   2) 'LabSync Server' -> Starts the LAN Server on any PC (blocks duplicate servers automatically)
+;   3) 'LabSync Agent'  -> Runs silently on Windows login, auto-connects & shows clickable Admin notifications
 
 #define MyAppName "LabSync LAN"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Manas Shukla"
 
 [Setup]
@@ -12,6 +13,10 @@ AppId={{8D4F6C2B-31A9-4E81-A7F5-9B2D1E5540A1}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+VersionInfoVersion=1.1.0.0
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription=LabSync LAN — Local Network File Share, Chat, Screen Share & Lab Control
+VersionInfoProductName={#MyAppName}
 DefaultDirName={autopf}\LabSync LAN
 DefaultGroupName=LabSync LAN
 DisableProgramGroupPage=yes
@@ -27,29 +32,36 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a Desktop shortcut for LabSync Server"; GroupDescription: "Additional icons:"
+Name: "desktopicon"; Description: "Create Desktop shortcuts for LabSync App and LabSync Server"; GroupDescription: "Additional icons:"
 
 [Files]
 Source: "..\dist-win\LabSyncAgent.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist-win\LabSyncClientApp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist-win\LabSyncServer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist-win\LabSyncServerLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{autoprograms}\LabSync LAN\LabSync App"; Filename: "{app}\LabSyncClientApp.exe"
 Name: "{autoprograms}\LabSync LAN\LabSync Server"; Filename: "{app}\LabSyncServerLauncher.exe"
+Name: "{autodesktop}\LabSync App"; Filename: "{app}\LabSyncClientApp.exe"; Tasks: desktopicon
 Name: "{autodesktop}\LabSync Server"; Filename: "{app}\LabSyncServerLauncher.exe"; Tasks: desktopicon
 Name: "{commonstartup}\LabSync Agent"; Filename: "{app}\LabSyncAgent.exe"
 
 [Run]
+; Ensure Windows Wi-Fi AutoConfig service starts automatically on every boot
+Filename: "sc"; Parameters: "config WlanSvc start= auto"; Flags: runhidden
+Filename: "net"; Parameters: "start WlanSvc"; Flags: runhidden
 ; Allow LabSync LAN ports through Windows Firewall automatically
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""LabSync LAN HTTP"" dir=in action=allow protocol=TCP localport=3000"; Flags: runhidden
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""LabSync LAN HTTPS"" dir=in action=allow protocol=TCP localport=3443"; Flags: runhidden
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""LabSync LAN Auto-Discovery"" dir=in action=allow protocol=UDP localport=41234"; Flags: runhidden
 ; Start Lab PC Agent immediately after install
 Filename: "{app}\LabSyncAgent.exe"; Description: "Start LabSync Agent in background now"; Flags: nowait postinstall runasoriginaluser
-Filename: "{app}\LabSyncServerLauncher.exe"; Description: "Open LabSync Server now"; Flags: nowait postinstall unchecked runasoriginaluser
+Filename: "{app}\LabSyncClientApp.exe"; Description: "Open LabSync App now"; Flags: nowait postinstall unchecked runasoriginaluser
 
 [UninstallRun]
 Filename: "taskkill"; Parameters: "/F /IM LabSyncAgent.exe"; Flags: runhidden; RunOnceId: "KillAgent"
+Filename: "taskkill"; Parameters: "/F /IM LabSyncClientApp.exe"; Flags: runhidden; RunOnceId: "KillClientApp"
 Filename: "taskkill"; Parameters: "/F /IM LabSyncServer.exe"; Flags: runhidden; RunOnceId: "KillServer"
 Filename: "taskkill"; Parameters: "/F /IM LabSyncServerLauncher.exe"; Flags: runhidden; RunOnceId: "KillLauncher"
 
@@ -63,7 +75,7 @@ begin
     wpSelectDir,
     'Institute Lab Pairing Key',
     'Use the SAME Lab Key on all PCs in your institute so they auto-connect securely.',
-    'This single installer works on every PC. When you open LabSync Server on ANY PC, all other PCs with this Lab Key auto-connect (and duplicate servers are blocked automatically).'
+    'This single installer adds BOTH "LabSync App" (for daily sharing/chat without opening a browser) and "LabSync Server" (for hosting on any PC).'
   );
   ConfigPage.Add('Institute Lab Key (keep same on all PCs):', False);
   ConfigPage.Add('Emergency Local Unlock PIN (for Screen Lock):', False);

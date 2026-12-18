@@ -35,7 +35,7 @@ function clearSessionFiles() {
   }
 }
 
-function createFilesRouter(io, settingsRef) {
+function createFilesRouter(io, settingsRef, socketApi) {
   ensureDir(UPLOADS_DIR);
   ensureDir(DATA_DIR);
   // Always start fresh on every server start so previous session files are erased
@@ -144,7 +144,23 @@ function createFilesRouter(io, settingsRef) {
       io.to(`device:${targetDeviceId}`).emit('files:direct_received', {
         fileName: publicRecord.originalName,
         from: senderName,
+        isAdmin: Boolean(admin),
       });
+    }
+    if (admin) {
+      io.emit('admin:notification', {
+        kind: 'file',
+        title: `New File from Admin (${senderName})`,
+        body: publicRecord.originalName,
+        targetDeviceId,
+      });
+      if (socketApi && typeof socketApi.notifyAgents === 'function') {
+        socketApi.notifyAgents({
+          title: `New File from Admin — ${senderName}`,
+          body: `File shared: ${publicRecord.originalName}`,
+          targetDeviceId,
+        });
+      }
     }
     res.status(201).json({ file: publicRecord });
   });

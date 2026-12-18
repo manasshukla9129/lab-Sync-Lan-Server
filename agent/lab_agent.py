@@ -18,8 +18,10 @@ import os
 import platform
 import queue
 import socket
+import subprocess
 import sys
 import threading
+import webbrowser
 import time
 import uuid
 from datetime import datetime, timezone
@@ -59,7 +61,7 @@ PROTECTED_PROCESSES = {
     "universalcontrol", "spotlight", "siri", "wallpaperagent", "talagent",
     # Agent & Server runtime
     "python", "python3", "python.exe", "pythonw.exe", "py.exe",
-    "labsyncagent.exe", "labsyncserver.exe", "labsyncserverlauncher.exe",
+    "labsyncagent.exe", "labsyncserver.exe", "labsyncserverlauncher.exe", "labsyncclientapp.exe",
 }
 
 KEY_MAP = {
@@ -266,6 +268,8 @@ class LockOverlayController:
         self.root = None
         self.lock_win = None
         self.badge_win = None
+        self.notify_win = None
+        self.notify_after_id = None
         self.msg_var = None
         self.pin_var = None
         self.pin_err_var = None
@@ -275,6 +279,9 @@ class LockOverlayController:
 
     def set_viewing_indicator(self, active: bool):
         self.cmd_queue.put(("view_on" if active else "view_off", ""))
+
+    def show_notification(self, title: str, body: str, url: str = ""):
+        self.cmd_queue.put(("notify", {"title": title, "body": body, "url": url}))
 
     def _show_lock(self, message: str):
         if self.lock_win is not None:
@@ -411,6 +418,72 @@ class LockOverlayController:
                 pass
             self.badge_win = None
 
+    def _open_labsync_ui(self, url: str):
+        try:
+            exe_dir = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+            client_exe = os.path.join(exe_dir, "LabSyncClientApp.exe")
+            if os.path.exists(client_exe):
+                subprocess.Popen([client_exe], cwd=exe_dir)
+                return
+            if url:
+                webbrowser.open(url)
+        except Exception:
+            if url:
+                webbrowser.open(url)
+
+    def _hide_notification(self):
+        if self.notify_after_id is not None and self.root is not None:
+            try:
+                self.root.after_cancel(self.notify_after_id)
+            except Exception:
+                pass
+            self.notify_after_id = None
+        if self.notify_win is not None:
+            try:
+                self.notify_win.destroy()
+            except Exception:
+                pass
+            self.notify_win = None
+
+    def _show_notification(self, payload: dict):
+        self._hide_notification()
+        title = str(payload.get("title") or "LabSync LAN — Admin Notice")
+        body = str(payload.get("body") or "Click to open LabSync App")
+        url = str(payload.get("url") or "")
+
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg="#0f172a", highlightbackground="#6366f1", highlightthickness=2)
+
+        frame = tk.Frame(win, bg="#0f172a", padx=16, pady=12, cursor="hand2")
+        frame.pack(fill="both", expand=True)
+
+        top = tk.Frame(frame, bg="#0f172a")
+        top.pack(fill="x")
+        tk.Label(top, text=title, font=("Helvetica", 11, "bold"), fg="#a5b4fc", bg="#0f172a", anchor="w").pack(side="left", fill="x", expand=True)
+        tk.Button(top, text="x", command=self._hide_notification, font=("Helvetica", 10, "bold"), bg="#1e293b", fg="#cbd5e1", relief="flat", padx=6, pady=1).pack(side="right")
+
+        msg_lbl = tk.Label(frame, text=body, font=("Helvetica", 10), fg="#f8fafc", bg="#0f172a", wraplength=310, justify="left", anchor="w")
+        msg_lbl.pack(fill="x", pady=(6, 10))
+
+        def on_open(_ev=None):
+            self._hide_notification()
+            self._open_labsync_ui(url)
+
+        tk.Button(frame, text="Open LabSync App ->", command=on_open, font=("Helvetica", 10, "bold"), bg="#4f46e5", fg="#ffffff", relief="flat", padx=12, pady=5, cursor="hand2").pack(anchor="w")
+        msg_lbl.bind("<Button-1>", on_open)
+        frame.bind("<Button-1>", on_open)
+
+        win.update_idletasks()
+        sw = win.winfo_screenwidth()
+        sh = win.winfo_screenheight()
+        ww = max(340, win.winfo_width())
+        wh = win.winfo_height()
+        win.geometry(f"{ww}x{wh}+{max(12, sw - ww - 20)}+{max(20, sh - wh - 68)}")
+        self.notify_win = win
+        self.notify_after_id = self.root.after(14000, self._hide_notification)
+
     def run_forever(self, stop_event: threading.Event):
         if tk is None:
             print("[WARN] Tkinter not installed; screen lock overlay unavailable.")
@@ -436,6 +509,8 @@ class LockOverlayController:
                         self._show_viewing_badge()
                     elif action == "view_off":
                         self._hide_viewing_badge()
+                    elif action == "notify" and isinstance(msg, dict):
+                        self._show_notification(msg)
             except queue.Empty:
                 pass
             self.root.after(150, poll)
@@ -599,6 +674,15 @@ def main():
         allowed = data.get("allowedApps") or []
         policy_enforcer.update(enabled, allowed)
         print(f"[POLICY] Enabled={enabled}, Allowed={allowed}")
+
+    @sio.on("cmd:notify", namespace="/agent")
+    def on_notify(data):
+        if not isinstance(data, dict):
+            return
+        title = str(data.get("title") or "LabSync LAN — Admin Notice")
+        body = str(data.get("body") or "")
+        url = str(data.get("url") or active_server_url or "")
+        lock_ui.show_notification(title, body, url)
 
     def thumbnail_worker():
         while not stop_event.is_set():

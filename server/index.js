@@ -316,8 +316,8 @@ app.get('/api/admin/download-agent', requireAdmin, (_req, res) => {
 });
 
 // File Sharing & Text/Clipboard Routes
-app.use('/api/files', createFilesRouter(io, settings));
-app.use('/api/messages', createMessagesRouter(io));
+app.use('/api/files', createFilesRouter(io, settings, socketStats));
+app.use('/api/messages', createMessagesRouter(io, socketStats));
 
 // Static Frontend
 app.use(express.static(path.join(__dirname, '..', 'public')));

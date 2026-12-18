@@ -156,36 +156,71 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 2: TEXT & CLIPBOARD ==================== -->
+    <!-- ==================== TAB 2: WHATSAPP-STYLE CHAT & CLIPBOARD ==================== -->
     <section id="tab-text" class="tab-panel">
       <div class="section-header">
         <div>
-          <h2>LAN Text &amp; Clipboard Share</h2>
-          <p class="muted">Copy-paste text, links, notes, or code snippets instantly across all connected PCs and mobiles.</p>
+          <h2>LAN Chat &amp; Clipboard</h2>
+          <p class="muted">WhatsApp-style local chat. Direct student chats require 1-time session approval; approved partners can also share screens for help.</p>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <h3>Send Text / Clipboard Snippet</h3>
-          <select id="text-recipient-select" class="input input-sm" title="Choose who receives this text">
-            <option value="ALL">Send to: All Devices (सभी को)</option>
+      <!-- Incoming 1-to-1 Chat Request Banner -->
+      <div id="chat-request-banner" class="alert alert-warn hidden" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+        <span id="chat-req-text"></span>
+        <div class="btn-group">
+          <button class="btn btn-success btn-sm" id="btn-accept-chat-req">Accept Chat &amp; Help</button>
+          <button class="btn btn-danger btn-sm" id="btn-decline-chat-req">Decline</button>
+        </div>
+      </div>
+
+      <div class="wa-shell card">
+        <!-- Left Sidebar: All Devices + Online Peers -->
+        <aside class="wa-sidebar">
+          <div class="wa-sidebar-head">
+            <strong>Chats</strong>
+            <span class="badge badge-success" id="wa-online-count">1 online</span>
+          </div>
+          <div id="wa-contacts-list" class="wa-contacts"></div>
+        </aside>
+
+        <!-- Right Main Chat Pane -->
+        <div class="wa-main">
+          <div class="wa-chat-head">
+            <div>
+              <strong id="wa-active-title">All Devices (Broadcast)</strong>
+              <div class="muted small" id="wa-active-sub">Everyone on this Wi-Fi / LAN</div>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-primary btn-sm hidden" id="btn-wa-help-share">Share Screen (Help)</button>
+            </div>
+          </div>
+
+          <!-- Hidden select kept for compatibility -->
+          <select id="text-recipient-select" class="hidden">
+            <option value="ALL">All Devices</option>
           </select>
-        </div>
-        <textarea id="text-share-input" class="input textarea" rows="4" placeholder="Paste or type any text, URL, or code here... (Ctrl/Cmd + Enter to send)"></textarea>
-        <div class="btn-group" style="margin-top: 12px; justify-content: flex-end;">
-          <button class="btn btn-outline btn-sm" id="btn-paste-clipboard">Paste from Clipboard</button>
-          <button class="btn btn-primary btn-sm" id="btn-send-text">Send Text</button>
-        </div>
-      </div>
 
-      <div class="card">
-        <div class="card-header">
-          <h3>Shared Text Messages</h3>
-          <span class="muted small">Click <strong>Copy</strong> to copy onto your device</span>
-        </div>
-        <div id="messages-list" class="message-list">
-          <p class="empty-state">No text messages shared yet.</p>
+          <!-- Chat Approval Gate (shown when student selects another unapproved student) -->
+          <div id="wa-approval-gate" class="wa-gate hidden">
+            <div class="wa-gate-box">
+              <h3 id="wa-gate-title">Request Permission to Chat</h3>
+              <p class="muted small" id="wa-gate-desc">Before sending direct messages or sharing your screen for help, this user needs to accept your request for this session.</p>
+              <button class="btn btn-primary" id="btn-send-chat-request">Send Chat &amp; Help Request</button>
+            </div>
+          </div>
+
+          <!-- WhatsApp-style Message Bubbles -->
+          <div id="messages-list" class="wa-messages">
+            <p class="empty-state">No messages yet. Start a conversation or paste a snippet below.</p>
+          </div>
+
+          <!-- Bottom Composer Bar -->
+          <div id="wa-composer" class="wa-composer">
+            <button class="btn btn-outline btn-sm" id="btn-paste-clipboard" title="Paste from Clipboard">Paste</button>
+            <textarea id="text-share-input" class="input wa-input" rows="1" placeholder="Type a message or paste text... (Enter to send)"></textarea>
+            <button class="btn btn-primary btn-sm" id="btn-send-text">Send</button>
+          </div>
         </div>
       </div>
     </section>
