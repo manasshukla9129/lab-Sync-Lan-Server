@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LabSync LAN — Smart TV / Classroom Display</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at top right, #1e1b4b, #070b18 65%);
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .standby {
+      text-align: center;
+      max-width: 760px;
+      padding: 40px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 28px;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.5);
+    }
+    .brand {
+      display: inline-block;
+      padding: 6px 16px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.2);
+      color: #a5b4fc;
+      font-weight: 700;
+      font-size: 0.95rem;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 2.6rem; margin-bottom: 10px; letter-spacing: -0.02em; }
+    .sub { color: #94a3b8; font-size: 1.15rem; margin-bottom: 28px; }
+    .pin-label {
+      color: #cbd5e1;
+      font-size: 1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      margin-bottom: 10px;
+    }
+    .pin-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 4.2rem;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      color: #34d399;
+      background: rgba(16, 185, 129, 0.12);
+      border: 2px solid rgba(52, 211, 153, 0.4);
+      border-radius: 20px;
+      padding: 18px 34px;
+      display: inline-block;
+      margin-bottom: 24px;
+    }
+    .hint {
+      color: #cbd5e1;
+      font-size: 1.05rem;
+      line-height: 1.6;
+      margin-bottom: 22px;
+    }
+    .hint code {
+      background: rgba(255, 255, 255, 0.1);
+      padding: 3px 10px;
+      border-radius: 8px;
+      color: #93c5fd;
+    }
+    .controls { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 12px 22px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-outline { background: rgba(255, 255, 255, 0.09); color: #f8fafc; }
+    .btn-primary { background: #4f46e5; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-success { background: #10b981; color: #fff; }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .stage.active { display: flex; }
+    video { width: 100vw; height: 100vh; object-fit: contain; background: #000; }
+    .hud {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      padding: 10px 16px;
+      border-radius: 999px;
+      z-index: 20;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #34d399; }
+
+    .perm-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+    }
+    .perm-overlay.active { display: flex; }
+    .perm-card {
+      background: #0f172a;
+      border: 2px solid #6366f1;
+      border-radius: 24px;
+      padding: 36px 42px;
+      text-align: center;
+      max-width: 560px;
+    }
+    .perm-card h2 { font-size: 1.9rem; margin-bottom: 12px; }
+    .perm-card p { color: #cbd5e1; font-size: 1.15rem; margin-bottom: 26px; }
+  </style>
+</head>
+<body>
+  <div class="standby" id="standby-view">
+    <div class="brand">LabSync LAN &middot; Smart TV Display Mode &middot; by Manas Shukla</div>
+    <h1 id="tv-name-heading">Classroom TV</h1>
+    <p class="sub" id="tv-status-text">Ready — waiting for presenter</p>
+    <div class="pin-label">6-Digit Security PIN</div>
+    <div class="pin-box" id="tv-pin-display">------</div>
+    <p class="hint">
+      Open <code id="server-url-code">LabSync LAN</code> on any PC, Mac, or Mobile &rarr;
+      <strong>Screen Share</strong> &rarr; select this TV &rarr; enter the PIN above.
+      <br />Only <strong>one presenter</strong> can cast at a time, and permission is required.
+    </p>
+    <div class="controls">
+      <button class="btn btn-outline" id="btn-rename-tv">Rename TV</button>
+      <button class="btn btn-primary" id="btn-fullscreen">Fullscreen</button>
+    </div>
+  </div>
+
+  <div class="stage" id="video-stage">
+    <div class="hud">
+      <span class="dot"></span>
+      <span id="presenter-label">Presenting...</span>
+      <button class="btn btn-danger" id="btn-stop-cast" style="padding:6px 14px;font-size:0.85rem;">Disconnect</button>
+    </div>
+    <video id="tv-video" autoplay playsinline></video>
+  </div>
+
+  <div class="perm-overlay" id="perm-overlay">
+    <div class="perm-card">
+      <h2>Screen Cast Permission Request</h2>
+      <p id="perm-desc">Someone wants to share their screen on this TV.</p>
+      <div class="controls">
+        <button class="btn btn-success" id="btn-allow">Allow Cast</button>
+        <button class="btn btn-danger" id="btn-deny">Deny</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    (() => {
+      const socket = io();
+      const RTC_CONFIG = { iceServers: [] };
+      let pc = null;
+      let myTvId = null;
+      let activePresenterId = null;
+      let pendingReq = null;
+      let tvName = localStorage.getItem('labsync_tv_name') || 'Classroom TV';
+
+      const $ = (id) => document.getElementById(id);
+      $('tv-name-heading').textContent = tvName;
+      $('server-url-code').textContent = location.origin;
+
+      function formatPin(pin) {
+        const s = String(pin || '------');
+        return s.length === 6 ? `${s.slice(0, 3)} ${s.slice(3)}` : s;
+      }
+
+      function registerTv() {
+        socket.emit('tv:register', { name: tvName }, (res) => {
+          if (res?.ok) {
+            myTvId = res.tvId;
+            $('tv-pin-display').textContent = formatPin(res.pin);
+            $('tv-status-text').textContent = 'Online & Ready on Wi-Fi / LAN';
+          }
+        });
+      }
+
+      function resetToStandby(newPin) {
+        if (pc) { pc.close(); pc = null; }
+        activePresenterId = null;
+        $('tv-video').srcObject = null;
+        $('video-stage').classList.remove('active');
+        $('standby-view').style.display = 'block';
+        if (newPin) $('tv-pin-display').textContent = formatPin(newPin);
+        $('tv-status-text').textContent = 'Online & Ready on Wi-Fi / LAN';
+      }
+
+      socket.on('connect', registerTv);
+      socket.on('disconnect', () => {
+        $('tv-status-text').textContent = 'Reconnecting to LabSync Server...';
+      });
+
+      socket.on('tv:permission_request', (req) => {
+        pendingReq = req;
+        $('perm-desc').textContent = `"${req.requesterName}" wants to cast their screen to ${tvName}.`;
+        $('perm-overlay').classList.add('active');
+      });
+
+      socket.on('tv:permission_resolved', ({ requestId }) => {
+        if (pendingReq && pendingReq.requestId === requestId) {
+          pendingReq = null;
+          $('perm-overlay').classList.remove('active');
+        }
+      });
+
+      $('btn-allow').onclick = () => {
+        if (!pendingReq) return;
+        socket.emit('tv:respond_permission', { tvId: myTvId, requestId: pendingReq.requestId, allow: true });
+        $('perm-overlay').classList.remove('active');
+        pendingReq = null;
+      };
+
+      $('btn-deny').onclick = () => {
+        if (!pendingReq) return;
+        socket.emit('tv:respond_permission', { tvId: myTvId, requestId: pendingReq.requestId, allow: false });
+        $('perm-overlay').classList.remove('active');
+        pendingReq = null;
+      };
+
+      socket.on('tv:cast_starting', ({ presenterId, presenterName }) => {
+        activePresenterId = presenterId;
+        $('presenter-label').textContent = `Presenting: ${presenterName}`;
+        $('standby-view').style.display = 'none';
+        $('video-stage').classList.add('active');
+      });
+
+      socket.on('tv:offer', async ({ presenterId, sdp }) => {
+        if (pc) pc.close();
+        activePresenterId = presenterId;
+        pc = new RTCPeerConnection(RTC_CONFIG);
+        pc.ontrack = (ev) => {
+          $('tv-video').srcObject = ev.streams[0];
+        };
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) {
+            socket.emit('tv:ice_candidate', { targetId: presenterId, candidate: ev.candidate });
+          }
+        };
+        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit('tv:answer', { presenterId, sdp: answer });
+      });
+
+      socket.on('tv:ice_candidate', async ({ candidate }) => {
+        if (pc && candidate) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
+        }
+      });
+
+      socket.on('tv:cast_ended', ({ pin }) => resetToStandby(pin));
+
+      $('btn-stop-cast').onclick = () => {
+        socket.emit('tv:stop_cast', { tvId: myTvId });
+      };
+
+      $('btn-rename-tv').onclick = () => {
+        const next = prompt('Enter TV / Display Name:', tvName);
+        if (next && next.trim()) {
+          tvName = next.trim().slice(0, 40);
+          localStorage.setItem('labsync_tv_name', tvName);
+          $('tv-name-heading').textContent = tvName;
+          socket.emit('tv:rename', { name: tvName });
+        }
+      };
+
+      $('btn-fullscreen').onclick = () => {
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

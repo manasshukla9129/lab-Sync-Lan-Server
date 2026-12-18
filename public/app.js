@@ -44,6 +44,12 @@
     broadcasterPeers: new Map(),
     watcherPeer: null,
     watchingBroadcasterId: null,
+    tvs: [],
+    pendingTvTargetId: null,
+    activeTvCastId: null,
+    tvCastStream: null,
+    tvCastPeer: null,
+    adminPendingTvReq: null,
   };
 
   let socket = null;
@@ -898,6 +904,178 @@
   $('btn-start-share').addEventListener('click', startScreenShare);
   $('btn-stop-share').addEventListener('click', stopScreenShare);
   $('btn-close-video').addEventListener('click', closeVideoView);
+
+  // =========================================================
+  // SMART TV / CLASSROOM DISPLAY CASTING (PIN + PERMISSION)
+  // =========================================================
+  function stopTvCast(notifyServer = true) {
+    if (state.tvCastStream) {
+      state.tvCastStream.getTracks().forEach((t) => t.stop());
+      state.tvCastStream = null;
+    }
+    if (state.tvCastPeer) {
+      state.tvCastPeer.close();
+      state.tvCastPeer = null;
+    }
+    const prevId = state.activeTvCastId;
+    state.activeTvCastId = null;
+    if (notifyServer && prevId) {
+      socket?.emit('tv:stop_cast', { tvId: prevId });
+    }
+    renderTvDisplays();
+  }
+
+  async function beginWebRtcCastToTv(tvId, tvName) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      toast('Screen casting requires a desktop browser on HTTPS (port 3443) or localhost.');
+      socket?.emit('tv:stop_cast', { tvId });
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 30 },
+        audio: true,
+      });
+      state.tvCastStream = stream;
+      state.activeTvCastId = tvId;
+
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      state.tvCastPeer = pc;
+      stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          socket.emit('tv:ice_candidate', { targetId: tvId, candidate: ev.candidate });
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('tv:offer', { tvId, sdp: offer });
+
+      stream.getVideoTracks()[0].addEventListener('ended', () => stopTvCast(true));
+      renderTvDisplays();
+      toast(`Now casting live to ${tvName}!`);
+    } catch (err) {
+      socket?.emit('tv:stop_cast', { tvId });
+      if (err.name !== 'NotAllowedError') toast(`TV Cast error: ${err.message}`);
+    }
+  }
+
+  function requestTvCast(tv) {
+    const senderName = $('sender-name-input').value.trim() || state.myDeviceName;
+    if (state.isAdmin) {
+      socket.emit('tv:request_cast', { tvId: tv.tvId, senderName }, (res) => {
+        if (!res?.ok) return toast(res?.error || 'Could not connect to TV');
+        if (res.approved) beginWebRtcCastToTv(res.tvId, res.tvName);
+      });
+      return;
+    }
+    state.pendingTvTargetId = tv.tvId;
+    $('tv-pin-modal-title').textContent = `Cast to ${tv.name}`;
+    $('tv-pin-input').value = '';
+    $('tv-pin-error').classList.add('hidden');
+    $('tv-pin-submit-btn').disabled = false;
+    $('tv-pin-submit-btn').textContent = 'Request Permission to Cast';
+    openModal('modal-tv-pin');
+    setTimeout(() => $('tv-pin-input').focus(), 60);
+  }
+
+  $('tv-pin-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const pin = $('tv-pin-input').value.trim();
+    const senderName = $('sender-name-input').value.trim() || state.myDeviceName;
+    const errEl = $('tv-pin-error');
+    errEl.classList.add('hidden');
+
+    socket.emit('tv:request_cast', { tvId: state.pendingTvTargetId, pin, senderName }, (res) => {
+      if (!res?.ok) {
+        errEl.textContent = res?.error || 'Request rejected';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (res.waiting) {
+        $('tv-pin-submit-btn').disabled = true;
+        $('tv-pin-submit-btn').textContent = 'Waiting for Teacher / TV approval...';
+        toast('Permission request sent to Teacher & TV!');
+      }
+    });
+  });
+
+  $('btn-admin-tv-allow')?.addEventListener('click', () => {
+    const req = state.adminPendingTvReq;
+    if (!req) return;
+    socket.emit('tv:respond_permission', { tvId: req.tvId, requestId: req.requestId, allow: true });
+    state.adminPendingTvReq = null;
+    $('tv-permission-banner').classList.add('hidden');
+  });
+
+  $('btn-admin-tv-deny')?.addEventListener('click', () => {
+    const req = state.adminPendingTvReq;
+    if (!req) return;
+    socket.emit('tv:respond_permission', { tvId: req.tvId, requestId: req.requestId, allow: false });
+    state.adminPendingTvReq = null;
+    $('tv-permission-banner').classList.add('hidden');
+  });
+
+  function renderTvDisplays() {
+    const list = $('tv-displays-list');
+    if (!list) return;
+    const tvs = state.tvs || [];
+    $('tv-count-pill').textContent = `${tvs.length} online`;
+
+    if (!tvs.length) {
+      list.innerHTML = '<p class="empty-state">No Smart TV connected yet. Open <code>/tv.html</code> on your Smart TV browser to appear here.</p>';
+      return;
+    }
+    list.innerHTML = '';
+    for (const tv of tvs) {
+      const card = document.createElement('div');
+      card.className = 'broadcaster-card';
+
+      const info = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = tv.name;
+      const meta = document.createElement('div');
+      meta.className = 'muted small';
+      meta.textContent = tv.busy
+        ? `Busy · Presenting: ${tv.busyByName}`
+        : `Available · ${tv.ip} · PIN + Approval Protected`;
+      info.append(title, meta);
+
+      const btns = document.createElement('div');
+      btns.className = 'btn-group';
+
+      if (state.activeTvCastId === tv.tvId) {
+        const stopBtn = document.createElement('button');
+        stopBtn.className = 'btn btn-danger btn-sm';
+        stopBtn.textContent = 'Stop Casting';
+        stopBtn.onclick = () => stopTvCast(true);
+        btns.appendChild(stopBtn);
+      } else if (tv.busy) {
+        const busyBtn = document.createElement('button');
+        busyBtn.className = 'btn btn-outline btn-sm';
+        busyBtn.disabled = true;
+        busyBtn.textContent = 'In Use';
+        btns.appendChild(busyBtn);
+        if (state.isAdmin) {
+          const kickBtn = document.createElement('button');
+          kickBtn.className = 'btn btn-danger-soft btn-sm';
+          kickBtn.textContent = 'Stop TV Cast';
+          kickBtn.onclick = () => socket.emit('tv:stop_cast', { tvId: tv.tvId });
+          btns.appendChild(kickBtn);
+        }
+      } else {
+        const castBtn = document.createElement('button');
+        castBtn.className = 'btn btn-primary btn-sm';
+        castBtn.textContent = 'Cast to TV';
+        castBtn.onclick = () => requestTvCast(tv);
+        btns.appendChild(castBtn);
+      }
+
+      card.append(info, btns);
+      list.appendChild(card);
+    }
+  }
   $('btn-fullscreen-video').addEventListener('click', () => {
     const vid = $('remote-video');
     if (vid.requestFullscreen) vid.requestFullscreen();
@@ -1219,12 +1397,64 @@
       registerDeviceWithServer();
     });
 
-    socket.on('network:clients', ({ count, clients, broadcasters }) => {
+    socket.on('network:clients', ({ count, clients, broadcasters, tvs }) => {
       $('connected-count').textContent = count;
       state.connectedClients = clients || [];
       state.broadcasters = broadcasters || [];
+      if (Array.isArray(tvs)) {
+        state.tvs = tvs;
+        renderTvDisplays();
+      }
       renderConnectedDevices();
       renderBroadcasters();
+    });
+
+    socket.on('tv:list', (tvs) => {
+      state.tvs = tvs || [];
+      renderTvDisplays();
+    });
+
+    socket.on('tv:permission_request', (req) => {
+      if (!state.isAdmin) return;
+      state.adminPendingTvReq = req;
+      $('tv-perm-text').textContent = `TV Cast Request: "${req.requesterName}" wants to cast to ${req.tvName}`;
+      $('tv-permission-banner').classList.remove('hidden');
+      toast(`TV Cast request from ${req.requesterName} for ${req.tvName}`);
+    });
+
+    socket.on('tv:permission_resolved', ({ requestId }) => {
+      if (state.adminPendingTvReq && state.adminPendingTvReq.requestId === requestId) {
+        state.adminPendingTvReq = null;
+        $('tv-permission-banner').classList.add('hidden');
+      }
+    });
+
+    socket.on('tv:cast_approved', ({ tvId, tvName }) => {
+      closeModal('modal-tv-pin');
+      toast(`Approved! Select your screen to cast to ${tvName}`);
+      beginWebRtcCastToTv(tvId, tvName);
+    });
+
+    socket.on('tv:cast_denied', ({ tvName }) => {
+      closeModal('modal-tv-pin');
+      toast(`Cast request to ${tvName} was denied.`);
+    });
+
+    socket.on('tv:answer', async ({ sdp }) => {
+      if (state.tvCastPeer && sdp) {
+        await state.tvCastPeer.setRemoteDescription(new RTCSessionDescription(sdp));
+      }
+    });
+
+    socket.on('tv:ice_candidate', async ({ candidate }) => {
+      if (state.tvCastPeer && candidate) {
+        try { await state.tvCastPeer.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
+      }
+    });
+
+    socket.on('tv:cast_stopped', ({ reason }) => {
+      stopTvCast(false);
+      toast(reason === 'stopped_by_admin' ? 'TV cast stopped by Admin' : 'TV cast ended');
     });
 
     socket.on('files:updated', () => loadFiles());
