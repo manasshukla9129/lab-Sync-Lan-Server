@@ -42,6 +42,7 @@ const { createMessagesRouter } = require('./messages');
 const { setupSockets } = require('./sockets');
 const { createZipBuffer } = require('./zip');
 const { checkExistingLanServer, startDiscoveryBeacon } = require('./discovery');
+const { ensureHttpsCerts } = require('./selfcert');
 
 ensureDir(DATA_DIR);
 ensureSecrets();
@@ -65,8 +66,17 @@ const PORT = Number(process.env.PORT || 3000);
 const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
 const HOST = process.env.HOST || '0.0.0.0';
 
-const keyPath = path.join(CERTS_DIR, 'key.pem');
-const certPath = path.join(CERTS_DIR, 'cert.pem');
+let keyPath = path.join(CERTS_DIR, 'key.pem');
+let certPath = path.join(CERTS_DIR, 'cert.pem');
+if (!fs.existsSync(keyPath) || !fs.existsSync(certPath)) {
+  try {
+    const autoCerts = ensureHttpsCerts(path.join(DATA_DIR, 'certs'));
+    keyPath = autoCerts.keyPath;
+    certPath = autoCerts.certPath;
+  } catch (err) {
+    console.warn('Could not auto-generate HTTPS certs:', err.message);
+  }
+}
 const hasCerts = fs.existsSync(keyPath) && fs.existsSync(certPath);
 
 const app = express();

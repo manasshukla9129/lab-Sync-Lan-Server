@@ -345,7 +345,8 @@
 
     const isLocalhost = ['localhost', '127.0.0.1'].includes(location.hostname);
     const isHttpsNow = location.protocol === 'https:';
-    $('https-warning').classList.toggle('hidden', isHttpsNow || isLocalhost);
+    const hasScreenApi = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+    $('https-warning').classList.toggle('hidden', isHttpsNow || isLocalhost || hasScreenApi);
     const switchLink = $('https-switch-link');
     if (switchLink && info.httpsUrl) {
       switchLink.href = info.httpsUrl;
@@ -366,8 +367,9 @@
     const canShare =
       state.isAdmin || Boolean(state.serverInfo?.allowStudentScreenShare);
     const isSharing = Boolean(state.localStream);
-    $('btn-start-share').classList.toggle('hidden', !canShare || isSharing);
-    $('btn-stop-share').classList.toggle('hidden', !isSharing);
+    $('btn-start-share')?.classList.toggle('hidden', !canShare || isSharing);
+    $('btn-start-cam-share')?.classList.toggle('hidden', !canShare || isSharing);
+    $('btn-stop-share')?.classList.toggle('hidden', !isSharing);
   }
 
   function updateAuthUI() {
@@ -789,9 +791,44 @@
   // =========================================================
   const RTC_CONFIG = { iceServers: [] };
 
+  async function startCameraShare() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('Camera sharing requires HTTPS mode over LAN — click "switch to HTTPS mode" above.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+        audio: true,
+      });
+      state.localStream = stream;
+      const baseLabel = $('sender-name-input').value.trim() || state.myDeviceName || 'Mobile Camera';
+      const label = `${baseLabel} (Live Camera)`;
+      socket.emit('screen:start_broadcast', { label }, (ack) => {
+        if (!ack?.ok) {
+          toast(ack?.error || 'Camera sharing not permitted');
+          stopScreenShare();
+          return;
+        }
+        updateScreenShareControls();
+        toast('Live camera broadcast started! Anyone on LAN can now watch.');
+      });
+      stream.getVideoTracks()[0].addEventListener('ended', () => stopScreenShare());
+    } catch (err) {
+      if (err.name !== 'NotAllowedError') {
+        toast(`Camera share error: ${err.message}`);
+      }
+    }
+  }
+
   async function startScreenShare(helpTargetDeviceId = null) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      toast('Screen sharing is not supported in this browser (or requires HTTPS).');
+      const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+      if (isMobile) {
+        toast('Mobile browsers block full-screen capture — use "Share Camera (Mobile/PC)" on HTTPS mode instead.');
+      } else {
+        toast('Screen sharing over LAN requires HTTPS — click "switch to HTTPS mode" above (or open LabSync App).');
+      }
       return;
     }
     const targetPeerId = typeof helpTargetDeviceId === 'string' && helpTargetDeviceId !== 'ALL' ? helpTargetDeviceId : null;
@@ -904,7 +941,8 @@
     }
   }
 
-  $('btn-start-share').addEventListener('click', startScreenShare);
+  $('btn-start-share').addEventListener('click', () => startScreenShare(null));
+  $('btn-start-cam-share')?.addEventListener('click', startCameraShare);
   $('btn-stop-share').addEventListener('click', stopScreenShare);
   $('btn-close-video').addEventListener('click', closeVideoView);
 

@@ -612,7 +612,8 @@ class ServerLauncherApp:
         self.server_pc_var.set(f"Active Server PC: {self.my_hostname} ({self.my_ip})")
         self.url_var.set(f"LAN URL: {self.active_lan_url}")
         if not already_running:
-            open_labsync_ui(self.base_dir, self.active_lan_url)
+            # Open localhost on the host PC itself so Screen Share works immediately without HTTPS prompts
+            open_labsync_ui(self.base_dir, build_url("localhost", PORT))
             # Auto-minimize cleanly after 1.8s so desktop stays uncluttered
             self.root.after(1800, self.minimize_keep_running)
 

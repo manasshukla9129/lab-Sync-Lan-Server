@@ -98,7 +98,12 @@ def launch_standalone_window(url: str):
     browser = find_app_mode_browser()
     if browser:
         try:
-            subprocess.Popen([browser, f"--app={url}", "--window-size=1220,820"])
+            subprocess.Popen([
+                browser,
+                f"--app={url}",
+                "--window-size=1220,820",
+                f"--unsafely-treat-insecure-origin-as-secure={url}",
+            ])
             return
         except Exception:
             pass
