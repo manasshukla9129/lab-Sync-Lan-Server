@@ -1,0 +1,8 @@
+{
+  "server_url": "YOUR_LAN_SERVER_URL",
+  "agent_secret": "PASTE_YOUR_AGENT_SECRET_FROM_ADMIN_SETTINGS",
+  "pc_name": "",
+  "verify_ssl": false,
+  "emergency_unlock_pin": "246810",
+  "thumbnail_interval_sec": 4
+}

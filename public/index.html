@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#6366f1" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LabSync LAN" />
+  <title>LabSync LAN — Local Screen Share &amp; File Hub</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark" aria-hidden="true">
+        <span>LS</span>
+      </div>
+      <div>
+        <div class="brand-row">
+          <h1 id="institute-title">LabSync LAN</h1>
+          <span class="creator-pill" id="header-creator-pill">by Manas Shukla</span>
+        </div>
+        <span class="subtitle" id="lan-url-text">Connecting to local network...</span>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="tab-btn active" data-tab="files">File Share</button>
+      <button class="tab-btn" data-tab="text">Text &amp; Clipboard</button>
+      <button class="tab-btn" data-tab="screen">Screen Share</button>
+      <button class="tab-btn hidden" id="tab-btn-lab" data-tab="lab">
+        Lab Control <span class="badge" id="lab-count-badge">0</span>
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <div class="device-pill">
+        <span class="online-dot"></span>
+        <span id="connected-count">1</span> online
+      </div>
+      <button class="btn btn-outline btn-sm" id="btn-install-app" title="Install on Desktop or Mobile">Install App</button>
+      <button class="btn btn-outline btn-sm" id="btn-show-qr">QR Connect</button>
+      <button class="btn btn-danger-soft btn-sm hidden" id="btn-admin-logout">Logout</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- ==================== TAB 1: FILE SHARE ==================== -->
+    <section id="tab-files" class="tab-panel active">
+      <div class="hero-strip">
+        <div>
+          <h2>LAN File Hub</h2>
+          <p class="muted">Fast, zero-internet file sharing across Windows, Mac, Android &amp; iOS on the same Wi-Fi or LAN.</p>
+        </div>
+      </div>
+
+      <!-- Connected Devices on Wi-Fi / LAN -->
+      <div class="card devices-card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h3>Connected Devices on Wi-Fi / LAN</h3>
+            <span class="badge badge-success" id="devices-count-pill">1 online</span>
+          </div>
+          <span class="muted small">Click any device to send a file directly to it</span>
+        </div>
+        <div id="connected-devices-list" class="devices-grid">
+          <p class="empty-state">Detecting connected devices...</p>
+        </div>
+      </div>
+
+      <!-- Upload Card -->
+      <div class="card upload-card" id="drop-zone">
+        <div class="upload-top">
+          <div class="upload-copy">
+            <div class="upload-icon" aria-hidden="true">&#8679;</div>
+            <div>
+              <strong>Drop a file here or choose from your device</strong>
+              <p class="muted small">Send to everyone or a single device &middot; Max <span id="max-size-label">500</span> MB</p>
+            </div>
+          </div>
+
+          <div class="upload-controls">
+            <input type="text" id="sender-name-input" class="input input-sm" placeholder="Your device name" maxlength="40" title="Your device name shown on Wi-Fi" />
+            <select id="recipient-select" class="input input-sm" title="Choose who receives this file">
+              <option value="ALL">Send to: All Devices</option>
+            </select>
+            <label class="checkbox-label hidden" id="broadcast-checkbox-wrap">
+              <input type="checkbox" id="broadcast-checkbox" checked />
+              <span>Pin as Broadcast</span>
+            </label>
+            <input type="file" id="file-input" hidden />
+            <button class="btn btn-outline" id="btn-pick-file">Select File</button>
+          </div>
+        </div>
+
+        <!-- Selected file staging bar (thumbnail stays hidden until user clicks Show Thumbnail) -->
+        <div id="staged-file-bar" class="staged-bar hidden">
+          <div class="staged-info">
+            <span class="file-type-chip" id="staged-file-ext">FILE</span>
+            <div>
+              <strong id="staged-file-name"></strong>
+              <div class="muted small" id="staged-file-size"></div>
+            </div>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-outline btn-sm" id="btn-staged-preview">Show Thumbnail</button>
+            <button class="btn btn-primary btn-sm" id="btn-upload-staged">Upload Now</button>
+            <button class="btn btn-ghost btn-sm" id="btn-clear-staged">Cancel</button>
+          </div>
+        </div>
+
+        <!-- On-demand staged thumbnail box -->
+        <div id="staged-thumb-box" class="inline-thumb-box hidden"></div>
+
+        <div class="progress-wrap hidden" id="upload-progress-wrap">
+          <div class="progress-bar" id="upload-progress-bar"></div>
+          <span class="progress-text" id="upload-progress-text">0%</span>
+        </div>
+      </div>
+
+      <!-- Broadcast Files -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h3>Institute Broadcast Files</h3>
+            <span class="badge badge-accent">Pinned for All</span>
+          </div>
+          <span class="muted small">Click <strong>Thumbnail</strong> on any file to preview</span>
+        </div>
+        <div id="broadcast-files-list" class="file-list">
+          <p class="empty-state">No broadcast files yet.</p>
+        </div>
+      </div>
+
+      <!-- Shared LAN Files -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h3>Shared LAN Files</h3>
+            <span class="badge">Mobile &harr; PC</span>
+          </div>
+          <span class="muted small">Available to all devices on this router</span>
+        </div>
+        <div id="shared-files-list" class="file-list">
+          <p class="empty-state">No shared files yet. Select a file above to share across devices.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: TEXT & CLIPBOARD ==================== -->
+    <section id="tab-text" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>LAN Text &amp; Clipboard Share</h2>
+          <p class="muted">Copy-paste text, links, notes, or code snippets instantly across all connected PCs and mobiles.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Send Text / Clipboard Snippet</h3>
+          <select id="text-recipient-select" class="input input-sm" title="Choose who receives this text">
+            <option value="ALL">Send to: All Devices (सभी को)</option>
+          </select>
+        </div>
+        <textarea id="text-share-input" class="input textarea" rows="4" placeholder="Paste or type any text, URL, or code here... (Ctrl/Cmd + Enter to send)"></textarea>
+        <div class="btn-group" style="margin-top: 12px; justify-content: flex-end;">
+          <button class="btn btn-outline btn-sm" id="btn-paste-clipboard">Paste from Clipboard</button>
+          <button class="btn btn-primary btn-sm" id="btn-send-text">Send Text</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Shared Text Messages</h3>
+          <span class="muted small">Click <strong>Copy</strong> to copy onto your device</span>
+        </div>
+        <div id="messages-list" class="message-list">
+          <p class="empty-state">No text messages shared yet.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SCREEN SHARE ==================== -->
+    <section id="tab-screen" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>Live Screen Share</h2>
+          <p class="muted">Watch live instructor broadcasts in HD over local Wi-Fi/LAN. Your screen is never visible unless you choose to share it.</p>
+        </div>
+        <div class="btn-group" id="screen-share-controls">
+          <button class="btn btn-primary hidden" id="btn-start-share">Share My Screen / App</button>
+          <button class="btn btn-danger hidden" id="btn-stop-share">Stop Sharing</button>
+        </div>
+      </div>
+
+      <div id="https-warning" class="alert alert-warn hidden">
+        <strong>Screen Share over LAN requires HTTPS:</strong> File Share &amp; Text work smoothly on HTTP, and to broadcast your screen from another PC over LAN, <a id="https-switch-link" href="#" style="color:#93c5fd;text-decoration:underline;font-weight:600;">switch to HTTPS mode</a> (or share from <code>http://localhost:3000</code> on the host laptop).
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Active Screen Broadcasts</h3>
+          <span class="muted small">Click Watch Live to view on PC or Mobile</span>
+        </div>
+        <div id="broadcasters-list" class="broadcaster-grid">
+          <p class="empty-state">No active screen broadcasts right now.</p>
+        </div>
+      </div>
+
+      <!-- Live Video Stage -->
+      <div class="card hidden" id="video-stage-card">
+        <div class="card-header">
+          <h3 id="video-stage-title">Live Stream</h3>
+          <div class="btn-group">
+            <button class="btn btn-outline btn-sm" id="btn-fullscreen-video">Fullscreen</button>
+            <button class="btn btn-outline btn-sm" id="btn-close-video">Close View</button>
+          </div>
+        </div>
+        <div class="video-wrap">
+          <video id="remote-video" autoplay playsinline controls></video>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: LAB CONTROL (ADMIN ONLY) ==================== -->
+    <section id="tab-lab" class="tab-panel">
+      <div id="admin-dashboard">
+        <div class="section-header">
+          <div>
+            <h2>Institute Lab Control</h2>
+            <p class="muted">View &amp; control connected lab systems, lock screens, or enforce allowed-app policies.</p>
+          </div>
+          <div class="btn-group">
+            <a class="btn btn-primary btn-sm" href="/api/admin/download-agent" download="LabSync-Agent.zip">Download Lab Agent (.zip)</a>
+            <button class="btn btn-danger btn-sm" id="btn-lock-all">Lock All PCs</button>
+            <button class="btn btn-success btn-sm" id="btn-unlock-all">Unlock All PCs</button>
+            <button class="btn btn-outline btn-sm" id="btn-policy-all">App Policy (All)</button>
+            <button class="btn btn-outline btn-sm" id="btn-admin-settings">Settings &amp; Key</button>
+          </div>
+        </div>
+
+        <div id="lab-agents-grid" class="lab-grid">
+          <div class="card empty-state-card">
+            <h3>No Lab PC Agents Connected Yet</h3>
+            <p class="muted">Run the one-time setup script (<code>agent/setup-windows.bat</code> or <code>agent/setup-macos.sh</code>) on your institute computers with your Agent Secret Key from <strong>Settings &amp; Agent Key</strong>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span id="footer-credit" title="LabSync LAN">Designed &amp; Built by <strong id="footer-creator-name">Manas Shukla</strong></span>
+      <span class="muted small">Local Network Suite &middot; Zero Internet Required</span>
+    </div>
+  </footer>
+
+  <!-- ==================== MODAL: HIDDEN ADMIN LOGIN ==================== -->
+  <div id="modal-admin-auth" class="modal hidden">
+    <div class="modal-backdrop" data-close="modal-admin-auth"></div>
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h3 id="auth-gate-title">Admin Login</h3>
+        <button class="icon-btn" data-close="modal-admin-auth">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small" id="auth-gate-desc">Sign in as Institute Admin to unlock Lab Control and broadcast management.</p>
+        <form id="auth-form" class="auth-form">
+          <label>
+            <span>Admin Username</span>
+            <input type="text" id="auth-username" class="input" value="admin" required autocomplete="username" />
+          </label>
+          <label>
+            <span>Password</span>
+            <input type="password" id="auth-password" class="input" required minlength="8" autocomplete="current-password" placeholder="Minimum 8 characters" />
+          </label>
+          <p class="error-text hidden" id="auth-error"></p>
+          <button type="submit" class="btn btn-primary" id="auth-submit-btn">Login as Admin</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ON-DEMAND FILE PREVIEW ==================== -->
+  <div id="modal-preview" class="modal hidden">
+    <div class="modal-backdrop" data-close="modal-preview"></div>
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="preview-title">File Preview</h3>
+          <span class="muted small" id="preview-meta"></span>
+        </div>
+        <div class="btn-group">
+          <a id="preview-download-btn" class="btn btn-primary btn-sm" href="#">Download</a>
+          <button class="icon-btn" data-close="modal-preview">&times;</button>
+        </div>
+      </div>
+      <div class="preview-body" id="preview-content"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: INSTALL APP GUIDE ==================== -->
+  <div id="modal-install" class="modal hidden">
+    <div class="modal-backdrop" data-close="modal-install"></div>
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h3>Install LabSync LAN App</h3>
+        <button class="icon-btn" data-close="modal-install">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small" style="margin-bottom: 12px;">Install this web app on your Desktop or Mobile so you never have to type the URL again:</p>
+        <ul class="install-steps">
+          <li><strong>Chrome / Edge (Windows &amp; Mac):</strong> Click the <strong>Install icon</strong> in the address bar (or Menu &rarr; <em>Install LabSync LAN</em>).</li>
+          <li><strong>Safari (macOS):</strong> Click <strong>File &rarr; Add to Dock...</strong> in the top menu bar.</li>
+          <li><strong>iPhone / iPad (Safari):</strong> Tap <strong>Share &rarr; Add to Home Screen</strong>.</li>
+          <li><strong>Android (Chrome):</strong> Tap <strong>Menu (&vellip;) &rarr; Add to Home screen / Install app</strong>.</li>
+        </ul>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary btn-sm" data-close="modal-install">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: QR CONNECT ==================== -->
+  <div id="modal-qr" class="modal hidden">
+    <div class="modal-backdrop" data-close="modal-qr"></div>
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h3>Connect Mobile or PC</h3>
+        <button class="icon-btn" data-close="modal-qr">&times;</button>
+      </div>
+      <div class="qr-body">
+        <img id="qr-img" alt="LAN QR Code" class="qr-img" />
+        <p class="qr-url" id="qr-url-display"></p>
+        <p class="muted small">Scan this QR code from any phone or open the address on any PC connected to the same Wi-Fi / LAN router.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: REMOTE CONTROL ==================== -->
+  <div id="modal-remote" class="modal hidden">
+    <div class="modal-backdrop" data-close="modal-remote"></div>
+    <div class="modal-box modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="remote-title">Remote Control</h3>
+          <span class="muted small" id="remote-subtitle">Click or type inside the screen to control</span>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-outline btn-sm" data-key="Escape">Esc</button>
+          <button class="btn btn-outline btn-sm" data-key="Tab">Tab</button>
+          <button class="btn btn-outline btn-sm" data-key="Enter">Enter</button>
+          <button class="btn btn-outline btn-sm" data-hotkey="ctrl+c">Ctrl+C</button>
+          <button class="btn btn-outline btn-sm" data-hotkey="ctrl+v">Ctrl+V</button>
+          <button class="btn btn-danger btn-sm" id="btn-remote-lock-toggle">Lock PC</button>
+          <button class="icon-btn" data-close="modal-remote">&times;</button>
+        </div>
+      </div>
+      <div class="remote-stage">
+        <canvas id="remote-canvas" tabindex="0"></canvas>
+      </div>
+      <div class="remote-footer">
+        <input type="text" id="remote-type-input" class="input" placeholder="Type text here and press Enter to send to remote PC..." />
+        <button class="btn btn-primary btn-sm" id="btn-remote-send-text">Send Text</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: APP ALLOWLIST POLICY ==================== -->
+  <div id="modal-policy" class="modal hidden">
+    <div class="modal-backdrop" data-close="modal-policy"></div>
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="policy-modal-title">App Allowlist Policy</h3>
+        <button class="icon-btn" data-close="modal-policy">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small">When enabled, <strong>only</strong> the listed applications (plus essential OS processes) can remain open. Any other user app is automatically closed.</p>
+
+        <label class="checkbox-label" style="margin: 12px 0;">
+          <input type="checkbox" id="policy-enabled-toggle" />
+          <span><strong>Enable App Allowlist Restriction</strong></span>
+        </label>
+
+        <div class="preset-row">
+          <span class="muted small">Presets:</span>
+          <button class="btn btn-outline btn-xs" data-preset="code,notepad,calc,cmd,terminal,python,TextEdit,Calculator,Visual Studio Code">Coding Lab</button>
+          <button class="btn btn-outline btn-xs" data-preset="tally,winword,excel,powerpnt,notepad,calc,libreoffice">Office / Tally</button>
+          <button class="btn btn-outline btn-xs" data-preset="chrome,msedge,firefox,Safari">Browser Only</button>
+        </div>
+
+        <label class="field-label">
+          <span>Allowed App Names (comma-separated)</span>
+          <textarea id="policy-apps-input" class="input textarea" rows="4" placeholder="notepad.exe, calc.exe, code.exe, tally.exe"></textarea>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" data-close="modal-policy">Cancel</button>
+        <button class="btn btn-primary" id="btn-save-policy">Apply Policy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADMIN SETTINGS & AGENT KEY ==================== -->
+  <div id="modal-settings" class="modal hidden">
+    <div class="modal-backdrop" data-close="modal-settings"></div>
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>Admin Settings &amp; Lab Agent Key</h3>
+        <button class="icon-btn" data-close="modal-settings">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">
+          <span>Institute / App Title</span>
+          <input type="text" id="setting-institute-name" class="input" maxlength="60" />
+        </label>
+
+        <label class="field-label">
+          <span>Creator / Owner Name (displayed in UI)</span>
+          <input type="text" id="setting-creator-name" class="input" maxlength="60" />
+        </label>
+
+        <label class="checkbox-label" style="margin-top: 14px;">
+          <input type="checkbox" id="setting-student-uploads" />
+          <span>Allow students/devices to upload files (Mobile &harr; PC)</span>
+        </label>
+
+        <label class="checkbox-label" style="margin-top: 8px;">
+          <input type="checkbox" id="setting-student-screenshare" />
+          <span>Allow students to broadcast their screens via browser</span>
+        </label>
+
+        <div class="secret-box">
+          <div class="secret-header">
+            <strong>Lab PC Agent Secret Key</strong>
+            <button class="btn btn-outline btn-xs" id="btn-copy-secret">Copy</button>
+          </div>
+          <code id="agent-secret-display" class="secret-code">Loading...</code>
+          <p class="muted small">Enter this key once during <code>setup-windows.bat</code> or <code>setup-macos.sh</code> on your Lab PCs.</p>
+          <button class="btn btn-danger btn-xs" id="btn-rotate-secret">Rotate Key</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" data-close="modal-settings">Close</button>
+        <button class="btn btn-primary" id="btn-save-settings">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

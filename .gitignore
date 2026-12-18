@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+**/__pycache__/
+*.pyc
+agent/venv/
+agent/.venv/
+
+# Local secrets & runtime data
+.env
+data/
+uploads/
+certs/*.pem
+certs/*.key
+certs/*.crt
+agent/config.json
+
+# Build outputs
+dist-win/
+dist-installer/
+build/
+*.spec
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

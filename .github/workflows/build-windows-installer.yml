@@ -1,0 +1,76 @@
+name: Build Windows Installer (LabSync-Setup-Windows.exe)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Node.js dependencies
+        run: npm install
+
+      - name: Build standalone LabSyncServer.exe
+        run: |
+          mkdir dist-win
+          npx --yes @yao-pkg/pkg . --targets node20-win-x64 --output dist-win/LabSyncServer.exe
+
+      - name: Install Python dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r agent/requirements.txt pyinstaller
+
+      - name: Build standalone LabSyncAgent.exe
+        run: |
+          pyinstaller --onefile --noconsole --name LabSyncAgent --distpath dist-win agent/lab_agent.py
+
+      - name: Build standalone LabSyncServerLauncher.exe
+        run: |
+          pyinstaller --onefile --noconsole --name LabSyncServerLauncher --distpath dist-win installer/server_launcher.py
+
+      - name: Compile All-in-One Windows Installer (Inno Setup)
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\LabSync.iss
+
+      - name: Upload LabSync-Setup-Windows.exe Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LabSync-Setup-Windows
+          path: dist-installer/LabSync-Setup-Windows.exe
+          if-no-files-found: error
+
+      - name: Publish Downloadable Windows EXE to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: LabSync LAN v1.0.0 (Windows Installer)
+          body: |
+            ### Direct Download — Single Unified Windows 10/11 Installer
+            Download **`LabSync-Setup-Windows.exe`** below and install it on all Windows PCs in your institute/network.
+
+            - **One installer for all PCs** (no Node.js or Python needed)
+            - **Zero-terminal Server launcher** (double-click `LabSync Server` on Desktop)
+            - **Auto-Discovery & Single Active Server Lock** (only one server runs at a time on the LAN; all other installed PCs auto-connect in 2–3 seconds)
+          make_latest: true
+          files: dist-installer/LabSync-Setup-Windows.exe

@@ -1,0 +1,39 @@
+{
+  "name": "labsync-lan",
+  "version": "1.0.0",
+  "description": "Self-hosted local network (LAN/Wi-Fi) screen sharing, cross-platform file sharing, remote lab control, screen locking, and app allowlist enforcement for institutes.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "setup-admin": "node scripts/setup-admin.js",
+    "gen-certs": "bash scripts/generate-certs.sh"
+  },
+  "keywords": [
+    "lan",
+    "screen-sharing",
+    "file-sharing",
+    "remote-control",
+    "webrtc",
+    "institute",
+    "classroom-management",
+    "self-hosted"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.0",
+    "helmet": "^8.0.0",
+    "multer": "^2.5.0",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  },
+  "pkg": {
+    "assets": [
+      "public/**/*",
+      "agent/**/*"
+    ]
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
