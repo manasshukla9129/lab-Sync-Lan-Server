@@ -28,7 +28,7 @@ if not exist dist-win mkdir dist-win
 
 echo [1/4] Installing Node dependencies and building LabSyncServer.exe...
 call npm install
-call npx --yes @yao-pkg/pkg . --targets node20-win-x64 --output dist-win\LabSyncServer.exe
+call npx --yes @yao-pkg/pkg package.json --targets node20-win-x64 --output dist-win\LabSyncServer.exe
 if %errorlevel% neq 0 (
     echo [ERROR] Failed to build LabSyncServer.exe
     pause
@@ -40,7 +40,7 @@ python -m pip install --upgrade pip >nul 2>nul
 python -m pip install -r agent\requirements.txt pyinstaller
 
 echo [3/4] Building LabSyncAgent.exe and LabSyncServerLauncher.exe...
-python -m PyInstaller --onefile --noconsole --name LabSyncAgent --distpath dist-win agent\lab_agent.py
+python -m PyInstaller --onefile --noconsole --hidden-import engineio.async_drivers.threading --hidden-import socketio --name LabSyncAgent --distpath dist-win agent\lab_agent.py
 python -m PyInstaller --onefile --noconsole --name LabSyncServerLauncher --distpath dist-win installer\server_launcher.py
 if %errorlevel% neq 0 (
     echo [ERROR] Failed to build Python EXEs

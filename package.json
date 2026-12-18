@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Self-hosted local network (LAN/Wi-Fi) screen sharing, cross-platform file sharing, remote lab control, screen locking, and app allowlist enforcement for institutes.",
   "main": "server/index.js",
+  "bin": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
     "setup-admin": "node scripts/setup-admin.js",
