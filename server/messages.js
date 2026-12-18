@@ -1,34 +1,43 @@
 const express = require('express');
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
-const { DATA_DIR, ensureDir, readJsonSafe, writeJsonSafe, sanitizeDisplayName } = require('./utils');
+const { DATA_DIR, sanitizeDisplayName } = require('./utils');
 const { getAdminFromRequest } = require('./auth');
 
-const MESSAGES_PATH = path.join(DATA_DIR, 'messages.json');
+const LEGACY_MESSAGES_PATH = path.join(DATA_DIR, 'messages.json');
 const MAX_MESSAGES = 100;
 
 function createMessagesRouter(io) {
-  ensureDir(DATA_DIR);
-  let messages = readJsonSafe(MESSAGES_PATH, []);
-
-  function persist() {
-    writeJsonSafe(MESSAGES_PATH, messages);
+  // Ephemeral in-memory session storage: always starts fresh when server restarts
+  if (fs.existsSync(LEGACY_MESSAGES_PATH)) {
+    try {
+      fs.unlinkSync(LEGACY_MESSAGES_PATH);
+    } catch {
+      // ignore cleanup error
+    }
   }
+  let messages = [];
 
   function canAccessMessage(msg, req) {
+    const requesterId = String(req.query.deviceId || '').trim();
+    if (requesterId && Array.isArray(msg.hiddenFor) && msg.hiddenFor.includes(requesterId)) {
+      return false;
+    }
     const targetId = msg.targetDeviceId || 'ALL';
     if (targetId === 'ALL') return true;
     if (getAdminFromRequest(req)) return true;
-    const requesterId = String(req.query.deviceId || '').trim();
     if (!requesterId) return false;
     return requesterId === targetId || requesterId === msg.senderDeviceId;
   }
 
   const router = express.Router();
 
-  // List visible text messages / clipboard snippets
+  // List visible text messages / clipboard snippets for this device
   router.get('/', (req, res) => {
-    const visible = messages.filter((m) => canAccessMessage(m, req));
+    const visible = messages
+      .filter((m) => canAccessMessage(m, req))
+      .map(({ hiddenFor, ...pub }) => pub);
     res.json({ messages: visible });
   });
 
@@ -59,6 +68,7 @@ function createMessagesRouter(io) {
       senderDeviceId: String(senderDeviceId || '').trim().slice(0, 64),
       targetDeviceId: targetId,
       targetDeviceName: targetName,
+      hiddenFor: [],
       createdAt: new Date().toISOString(),
     };
 
@@ -66,9 +76,9 @@ function createMessagesRouter(io) {
     if (messages.length > MAX_MESSAGES) {
       messages = messages.slice(0, MAX_MESSAGES);
     }
-    persist();
 
-    io.emit('messages:updated', { action: 'added', message: record });
+    const { hiddenFor, ...publicRecord } = record;
+    io.emit('messages:updated', { action: 'added', message: publicRecord });
     if (targetId !== 'ALL') {
       io.to(`device:${targetId}`).emit('messages:direct_received', {
         from: record.senderName,
@@ -76,10 +86,26 @@ function createMessagesRouter(io) {
       });
     }
 
-    return res.status(201).json({ message: record });
+    return res.status(201).json({ message: publicRecord });
   });
 
-  // Delete a text message (Sender OR Admin only)
+  // Hide / delete a message on the receiver's own side only
+  router.post('/:id/hide', (req, res) => {
+    const record = messages.find((m) => m.id === req.params.id);
+    if (!record) return res.status(404).json({ error: 'Message not found.' });
+
+    const deviceId = String(req.body?.deviceId || req.query.deviceId || '').trim().slice(0, 64);
+    if (!deviceId) {
+      return res.status(400).json({ error: 'Device ID is required.' });
+    }
+
+    if (!record.hiddenFor.includes(deviceId)) {
+      record.hiddenFor.push(deviceId);
+    }
+    return res.json({ ok: true });
+  });
+
+  // Delete a text message for everyone (Sender OR Admin only)
   router.delete('/:id', (req, res) => {
     const idx = messages.findIndex((m) => m.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Message not found.' });
@@ -90,11 +116,10 @@ function createMessagesRouter(io) {
     const isOwner = Boolean(record.senderDeviceId && requesterId && requesterId === record.senderDeviceId);
 
     if (!isAdmin && !isOwner) {
-      return res.status(403).json({ error: 'Only the sender or Admin can delete this message.' });
+      return res.status(403).json({ error: 'Only the sender or Admin can delete for everyone.' });
     }
 
     const [removed] = messages.splice(idx, 1);
-    persist();
     io.emit('messages:updated', { action: 'deleted', id: removed.id });
     return res.json({ ok: true });
   });

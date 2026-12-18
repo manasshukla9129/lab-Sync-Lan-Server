@@ -1426,14 +1426,33 @@
         const delBtn = document.createElement('button');
         delBtn.className = 'btn btn-danger-soft btn-sm';
         delBtn.textContent = 'Delete';
+        delBtn.title = 'Delete for everyone';
         delBtn.onclick = async () => {
           const res = await fetch(
             `/api/messages/${encodeURIComponent(m.id)}?deviceId=${encodeURIComponent(state.myDeviceId)}`,
             { method: 'DELETE' }
           );
-          if (!res.ok) toast('Only sender or Admin can delete');
+          if (!res.ok) toast('Only sender or Admin can delete for everyone');
         };
         actions.appendChild(delBtn);
+      } else {
+        const hideBtn = document.createElement('button');
+        hideBtn.className = 'btn btn-outline btn-sm';
+        hideBtn.textContent = 'Delete for Me';
+        hideBtn.title = 'Remove this message from your device';
+        hideBtn.onclick = async () => {
+          const res = await fetch(`/api/messages/${encodeURIComponent(m.id)}/hide`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceId: state.myDeviceId }),
+          });
+          if (res.ok) {
+            state.messages = state.messages.filter((item) => item.id !== m.id);
+            renderMessages();
+            toast('Message removed from your screen');
+          }
+        };
+        actions.appendChild(hideBtn);
       }
 
       header.append(metaLeft, actions);

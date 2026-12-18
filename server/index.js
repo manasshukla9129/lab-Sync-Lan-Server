@@ -37,7 +37,7 @@ const {
   setSessionCookie,
   clearSessionCookie,
 } = require('./auth');
-const { createFilesRouter } = require('./files');
+const { createFilesRouter, clearSessionFiles } = require('./files');
 const { createMessagesRouter } = require('./messages');
 const { setupSockets } = require('./sockets');
 const { createZipBuffer } = require('./zip');
@@ -369,5 +369,13 @@ async function startServer() {
     console.log('================================================\n');
   });
 }
+
+function cleanupAndExit() {
+  clearSessionFiles();
+  process.exit(0);
+}
+
+process.on('SIGINT', cleanupAndExit);
+process.on('SIGTERM', cleanupAndExit);
 
 startServer();

@@ -15,18 +15,37 @@ const { getAdminFromRequest, requireAdmin } = require('./auth');
 
 const FILES_META_PATH = path.join(DATA_DIR, 'files.json');
 
+function clearSessionFiles() {
+  try {
+    if (fs.existsSync(UPLOADS_DIR)) {
+      for (const entry of fs.readdirSync(UPLOADS_DIR)) {
+        const full = path.join(UPLOADS_DIR, entry);
+        try {
+          fs.rmSync(full, { recursive: true, force: true });
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (fs.existsSync(FILES_META_PATH)) {
+      fs.unlinkSync(FILES_META_PATH);
+    }
+  } catch {
+    // ignore cleanup error
+  }
+}
+
 function createFilesRouter(io, settingsRef) {
   ensureDir(UPLOADS_DIR);
   ensureDir(DATA_DIR);
+  // Always start fresh on every server start so previous session files are erased
+  clearSessionFiles();
 
   const maxFileSizeMB = Number(process.env.MAX_FILE_SIZE_MB || 500);
-
-  let filesIndex = readJsonSafe(FILES_META_PATH, []).filter((item) =>
-    fs.existsSync(path.join(UPLOADS_DIR, item.storedName))
-  );
+  let filesIndex = [];
 
   function persistFiles() {
-    writeJsonSafe(FILES_META_PATH, filesIndex);
+    // Ephemeral session only — kept in memory until server stops
   }
 
   const storage = multer.diskStorage({
@@ -214,4 +233,4 @@ function createFilesRouter(io, settingsRef) {
   return router;
 }
 
-module.exports = { createFilesRouter };
+module.exports = { createFilesRouter, clearSessionFiles };
