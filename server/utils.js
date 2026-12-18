@@ -10,6 +10,9 @@ function resolveDataRoot() {
     return path.resolve(process.env.LABSYNC_DATA_DIR);
   }
   if (IS_PKG) {
+    if (process.platform === 'darwin') {
+      return path.join(os.homedir(), 'Library', 'Application Support', 'LabSyncLAN');
+    }
     const base =
       process.env.LOCALAPPDATA ||
       (process.platform === 'win32'

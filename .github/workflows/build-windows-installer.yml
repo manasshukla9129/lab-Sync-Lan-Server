@@ -1,4 +1,4 @@
-name: Build Windows Installer (LabSync-Setup-Windows.exe)
+name: Build Installers (Windows EXE + macOS DMG)
 
 on:
   push:
@@ -65,20 +65,83 @@ jobs:
           path: dist-installer/LabSync-Setup-Windows.exe
           if-no-files-found: error
 
-      - name: Publish Downloadable Windows EXE to GitHub Releases
+      - name: Publish Windows EXE to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0
-          name: LabSync LAN v1.0.0 (Windows Installer)
+          name: LabSync LAN v1.0.0 (Windows & macOS Installers)
           body: |
-            ### Direct Download — Single Unified Windows 10/11 Installer
-            Download **`LabSync-Setup-Windows.exe`** below and install it on all Windows PCs in your institute/network.
+            ### Direct Downloads — LabSync LAN (by Manas Shukla)
+            - **Windows 10/11:** Download **`LabSync-Setup-Windows.exe`** and install on all Windows PCs (single unified installer — Lab Agent + Server).
+            - **macOS (Apple Silicon M1/M2/M3/M4):** Download **`LabSync-LAN-macOS-AppleSilicon.dmg`**, drag **`LabSync LAN.app`** into **Applications**, and double-click to launch!
 
-            - **One installer for all PCs** (no Node.js or Python needed)
-            - **Zero-terminal Server launcher** (double-click `LabSync Server` on Desktop)
-            - **Auto-Discovery & Single Active Server Lock** (only one server runs at a time on the LAN; all other installed PCs auto-connect in 2–3 seconds)
-            - **Auto-Erase Session Data** (old chats and shared files clear automatically when server restarts)
+            #### Highlights
+            - **Zero-terminal Server Launcher** — all controls (File Share, Text & Clipboard, Screen Share, Admin Lab Control) run cleanly in your browser.
+            - **Single Active Server Lock** — only one computer runs as the Server on the LAN at a time; opening the app on another computer automatically connects to the active server.
+            - **Auto-Discovery & Auto-Erase** — all Windows Lab PCs auto-connect in 2–3 seconds, and temporary chats/files clear automatically whenever the server restarts.
           make_latest: true
           overwrite_files: true
           fail_on_unmatched_files: true
           files: dist-installer/LabSync-Setup-Windows.exe
+
+  build-macos:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Node.js dependencies
+        run: npm ci
+
+      - name: Build standalone macOS LabSyncServer binary
+        run: |
+          mkdir -p dist-mac
+          npx --yes @yao-pkg/pkg package.json --targets node20-macos-arm64 --output dist-mac/LabSyncServer
+          chmod +x dist-mac/LabSyncServer
+
+      - name: Install PyInstaller
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install pyinstaller
+
+      - name: Build LabSync LAN.app bundle
+        run: |
+          pyinstaller --windowed --onedir --name "LabSync LAN" --distpath dist-mac installer/server_launcher.py
+          cp dist-mac/LabSyncServer "dist-mac/LabSync LAN.app/Contents/MacOS/LabSyncServer"
+          chmod +x "dist-mac/LabSync LAN.app/Contents/MacOS/LabSyncServer"
+          codesign --force --deep --sign - "dist-mac/LabSync LAN.app"
+
+      - name: Create macOS DMG installer
+        run: |
+          mkdir -p dist-mac-dmg dist-installer
+          cp -R "dist-mac/LabSync LAN.app" dist-mac-dmg/
+          ln -s /Applications dist-mac-dmg/Applications
+          hdiutil create -volname "LabSync LAN" -srcfolder dist-mac-dmg -ov -format UDZO dist-installer/LabSync-LAN-macOS-AppleSilicon.dmg
+
+      - name: Upload macOS DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LabSync-LAN-macOS-AppleSilicon
+          path: dist-installer/LabSync-LAN-macOS-AppleSilicon.dmg
+          if-no-files-found: error
+
+      - name: Publish macOS DMG to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: LabSync LAN v1.0.0 (Windows & macOS Installers)
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: dist-installer/LabSync-LAN-macOS-AppleSilicon.dmg

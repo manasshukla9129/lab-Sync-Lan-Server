@@ -4,9 +4,12 @@
 
 A self-hosted, open-source **Local Network (Wi-Fi / LAN)** web software and Windows desktop suite designed for computer institutes, classrooms, and offices — works completely offline on the same router with zero internet required.
 
-## Download Windows Installer (`.exe`)
+## Download Installers (Windows & macOS)
 
-Download the single unified Windows 10/11 installer (**`LabSync-Setup-Windows.exe`**) from the **Releases** section on the right side of this GitHub repository (or open the **Releases → Latest** tab).
+Open the **Releases** section on the right side of this GitHub repository (under **Releases → Latest**) to download:
+
+- **Windows 10 / 11:** **`LabSync-Setup-Windows.exe`** — single unified installer for every Windows PC (includes background Lab Agent + Desktop `LabSync Server` launcher; no Node.js or Python needed).
+- **macOS (Apple Silicon M1/M2/M3/M4):** **`LabSync-LAN-macOS-AppleSilicon.dmg`** — drag **`LabSync LAN.app`** into **Applications** and double-click to start the server or join the active LAN server (all controls run cleanly in your browser).
 
 - **One single `.exe` for every PC** — no separate installer for Agent vs. Server, and no need to install Node.js or Python on lab computers.
 - **Zero-terminal Server Launcher** — double-click the **`LabSync Server`** desktop icon on any installed PC to start the server and open the Admin Panel.
